@@ -26,4 +26,12 @@ PATH="$work/bin:$PATH" sh "$work/launch.sh" 2> "$work/log"
 for n in 1 2 3 4 5; do [ -f "$work/notices" ] && break; sleep 1; done
 grep -q -- '--notify' "$work/notices"
 grep -q 'Memory optimization unavailable' "$work/log"
+size=$(STREAMFAB_DESKTOP_SIZE=1920x1080 sh rootfs/desktop-size.sh)
+[ "$size" = 1920x1080 ]
+size=$(PATH="$work/bin:$PATH" STREAMFAB_DESKTOP_SIZE= sh rootfs/desktop-size.sh)
+[ "$size" = 1600x900 ]
+if STREAMFAB_DESKTOP_SIZE=invalid sh rootfs/desktop-size.sh >/dev/null 2>&1; then
+    echo 'Invalid desktop size was accepted.' >&2
+    exit 1
+fi
 echo 'First-install memory warning checks passed.'
