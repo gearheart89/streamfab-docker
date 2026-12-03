@@ -29,6 +29,8 @@ jobs:
         run: |
           sh tests/first-start.sh
           sh -n rootfs/startapp.sh rootfs/desktop-size.sh rootfs/cef-memory/launch.sh
+          test -s unraid/ICON-ATTRIBUTION.md
+          grep -q 'CC BY-SA 4.0' README.md
           docker run --rm --network none --entrypoint /bin/sh -v "$PWD/tests/fetch-installer.sh:/tmp/test.sh:ro" streamfab:ci /tmp/test.sh
           docker run --rm --entrypoint python3 -v "$PWD/rootfs/updater-compat.py:/opt/compat.py:ro" -v "$PWD/tests/updater-switch-check.py:/opt/test.py:ro" streamfab:ci /opt/test.py
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3

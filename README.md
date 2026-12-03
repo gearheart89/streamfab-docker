@@ -10,6 +10,8 @@ Use the included `unraid/streamfab.xml` template with the image `ghcr.io/gearhea
 
 Keep `/config` across image updates. Before permanently deleting an authorized instance or its Wine prefix, deauthorize it in StreamFab. Do not use the same prefix concurrently in two containers.
 
+The Unraid icon is derived from the [StreamFab logo](https://commons.wikimedia.org/wiki/File:StreamFab_logo.svg), credited to StreamFab and licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Its embedded PNG was extracted and its white background made transparent. See [icon attribution](unraid/ICON-ATTRIBUTION.md); retain this credit and license information while using the icon. This community project is not endorsed by StreamFab.
+
 ## Experimental fixes
 
 The template groups five options under `Experimental fixes`, with `true` selected initially. Only the exact value `true` enables each fix; an unset variable or any other value selects the ordinary behavior.
