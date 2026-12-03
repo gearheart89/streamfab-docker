@@ -13,6 +13,7 @@ if [ ! -e "$STREAMFAB_CEF_SOURCE" ] &&
    [ ! -f "$prefix/drive_c/Program Files/DVDFab/StreamFab/StreamFab64.exe" ] &&
    [ ! -f "$prefix/drive_c/Program Files/StreamFab/StreamFab64.exe" ]; then
     echo 'StreamFab is not installed yet; memory optimization will be checked at the next startup.' >&2
+    export STREAMFAB_MEMORY_DEFERRED=1
     exec /opt/streamfab/startapp-core.sh "$@"
 fi
 if [ -r /opt/streamfab/cef-memory/map.so ] &&

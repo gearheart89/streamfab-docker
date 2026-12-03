@@ -13,7 +13,8 @@
   <Category>Tools:MediaApp:Other</Category>
   <WebUI>http://[IP]:[PORT:5800]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/gearheart89/streamfab-docker/main/unraid/streamfab.xml</TemplateURL>
-  <ExtraParams>--shm-size=1g --stop-timeout=60</ExtraParams>
+  <ExtraParams>--shm-size=1g --stop-timeout=60 --restart=on-failure:1</ExtraParams>
+  <Config Name="Post-install restart" Target="STREAMFAB_POSTINSTALL_RESTART" Default="true" Mode="" Description="Allow one controlled restart after first installation to finish setup." Type="Variable" Display="hidden" Required="false" Mask="false">true</Config>
   <Config Name="Web desktop" Target="5800" Default="5800" Mode="tcp" Description="Browser desktop port." Type="Port" Display="always" Required="true" Mask="false"/>
   <Config Name="Application data" Target="/config" Default="/mnt/user/appdata/streamfab" Mode="rw" Description="Persistent Wine prefix, StreamFab settings, authorization, and updater state. Do not delete while authorized." Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Finished downloads" Target="/output" Default="/mnt/user/" Mode="rw" Description="Choose a writable folder in an Unraid share for finished StreamFab downloads." Type="Path" Display="always" Required="true" Mask="false"/>

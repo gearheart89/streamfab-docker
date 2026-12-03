@@ -6,8 +6,7 @@ services:
       dockerfile: "${STREAMFAB_DOCKERFILE:-Dockerfile}"
     image: "${STREAMFAB_IMAGE:-streamfab-local:wine}"
     platform: linux/amd64
-    # No restart loop while we establish Wine compatibility.
-    restart: "no"
+    restart: "on-failure:1"
     ports:
       - "${STREAMFAB_BIND_IP:-127.0.0.1}:${STREAMFAB_PORT:-5800}:5800"
     environment:
@@ -24,6 +23,7 @@ services:
       STREAMFAB_NESTED_COMPOSITOR: "${STREAMFAB_NESTED_COMPOSITOR-}"
       STREAMFAB_TEMP_FILE_FIX: "${STREAMFAB_TEMP_FILE_FIX-}"
       STREAMFAB_RAM_PATCH: "${STREAMFAB_RAM_PATCH-}"
+      STREAMFAB_POSTINSTALL_RESTART: "true"
       STREAMFAB_UPDATER_MAP_FIX: "${STREAMFAB_UPDATER_MAP_FIX-}"
       STREAMFAB_RECOVERY_CONTROLS: "${STREAMFAB_RECOVERY_CONTROLS:-1}"
       STREAMFAB_EMBED_TRAY: "${STREAMFAB_EMBED_TRAY:-1}"

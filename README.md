@@ -24,6 +24,8 @@ The template places five options labeled `Experimental fixes` together under **S
 
 The memory optimization is prepared at container startup. If a warning appears, it stays until dismissed; after resolving the reported condition, restart the container to retry. A fresh installation does not show a warning merely because the browser files have not been installed yet. The Unraid template defaults to its `nobody:users` IDs (99:100); choose IDs matching your writable storage if your setup differs.
 
+When the RAM fix is enabled on a fresh installation, the template requests one Docker restart after the installer launches StreamFab, so startup preparation can run. A notice allows the restart to be canceled. An installation-only process signature and a persistent one-time marker limit when this occurs. The template sets Docker's `on-failure:1` policy; if the runtime cannot close Wine gracefully, it remains stopped at the current step and logs the problem instead of forcing a restart. A manually launched container needs both `STREAMFAB_POSTINSTALL_RESTART=true` and a suitable restart policy to use this feature.
+
 The Wine DLL patch's source and build information are in `rootfs/wine-11.23`; the nested compositor's upstream license is in `rootfs/nested-compositor/LICENSE`. The RAM optimization is included in this project but has not been submitted to Wine.
 
 ## Build locally

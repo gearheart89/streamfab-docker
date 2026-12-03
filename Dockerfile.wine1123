@@ -69,6 +69,7 @@ COPY --chmod=755 rootfs/control.sh /usr/local/bin/streamfab-control
 COPY --chmod=755 rootfs/desktop-size.sh /usr/local/bin/streamfab-desktop-size
 COPY --chmod=755 rootfs/updater-compat.py /usr/local/bin/streamfab-updater-compat
 COPY rootfs/recovery-panel.py /opt/streamfab/recovery-panel.py
+COPY rootfs/postinstall-restart.py /opt/streamfab/postinstall-restart.py
 COPY --chmod=755 rootfs/recovery-panel-run.sh /etc/services.d/recovery-panel/run
 RUN touch /etc/services.d/recovery-panel/openbox.dep \
     /etc/services.d/recovery-panel/respawn /etc/services.d/gui/recovery-panel.dep

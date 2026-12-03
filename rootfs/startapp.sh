@@ -35,6 +35,8 @@ shutdown() {
     exit 0
 }
 trap shutdown TERM INT
+postinstall_restart=0
+trap 'postinstall_restart=1' USR1
 
 launch_windows() {
     if [ "${STREAMFAB_VIRTUAL_DESKTOP:-1}" = 1 ]; then
@@ -115,9 +117,30 @@ if [ -z "$app_path" ]; then
     [ -f "$installer" ] || idle "Installer not found: $installer"
     echo 'Opening the StreamFab installer in the browser desktop.'
     echo 'Use the default installation folder; complete installation in the browser.'
+    restart_watcher=
+    if [ "${STREAMFAB_POSTINSTALL_RESTART:-}" = true ] &&
+       [ "${STREAMFAB_MEMORY_DEFERRED:-}" = 1 ]; then
+        python3 /opt/streamfab/postinstall-restart.py "$$" &
+        restart_watcher=$!
+    fi
     launch_windows "$installer" &
-    wait "$!" || echo 'Installer returned an error; checking installed files.'
-    wait_for_windows
+    wait "$!" || true
+    if [ "$postinstall_restart" -eq 0 ]; then
+        wait_for_windows || true
+    fi
+    if [ -n "$restart_watcher" ]; then
+        kill "$restart_watcher" 2>/dev/null || true
+        wait "$restart_watcher" 2>/dev/null || true
+    fi
+    if [ "$postinstall_restart" -eq 1 ]; then
+        echo 'Post-install restart requested; closing Windows applications gracefully.'
+        if timeout 30 wineboot -e && timeout 30 wineserver -w; then
+            echo 'Post-install handoff complete; requesting one Docker restart.'
+            exit 75
+        fi
+        echo 'Graceful Windows shutdown failed; restart canceled. Check container logs.' >&2
+        idle 'Restart manually after closing applications.'
+    fi
     app_path=$(find_app || true)
     [ -n "$app_path" ] || idle 'StreamFab was not found after the installer closed.'
 fi
