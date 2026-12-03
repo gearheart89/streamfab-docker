@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <Container version="2">
-  <Name>streamfab</Name>
+  <Name>StreamFab</Name>
   <Repository>ghcr.io/gearheart89/streamfab:latest</Repository>
   <Registry>https://github.com/gearheart89/streamfab-docker/pkgs/container/streamfab</Registry>
   <Network>bridge</Network>
