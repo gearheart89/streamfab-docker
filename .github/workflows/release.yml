@@ -34,6 +34,7 @@ jobs:
           grep -q 'CC BY-SA 4.0' README.md
           docker run --rm --network none --entrypoint /bin/sh -v "$PWD/tests/fetch-installer.sh:/tmp/test.sh:ro" streamfab:ci /tmp/test.sh
           docker run --rm --entrypoint python3 -v "$PWD/rootfs/updater-compat.py:/opt/compat.py:ro" -v "$PWD/tests/updater-switch-check.py:/opt/test.py:ro" streamfab:ci /opt/test.py
+          docker run --rm --entrypoint python3 -v "$PWD/tests/postinstall-linux-integration.py:/opt/test-postinstall.py:ro" streamfab:ci /opt/test-postinstall.py
       - name: Test Docker restart policy with the real supervisor
         run: |
           set -eu

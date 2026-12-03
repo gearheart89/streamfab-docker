@@ -3,13 +3,16 @@
 import os
 from pathlib import Path
 import signal
+import subprocess
 import sys
 import time
 
 
-def installed_app_running(proc_root=Path('/proc')):
-    # The vendor currently launches the completed application with these
-    # installation-only flags. Unknown future handoffs must not trigger a stop.
+def streamfab_processes(proc_root=Path('/proc')):
+    """Find installed-app processes, excluding Wine desktop infrastructure."""
+    roots = (b'c:\\program files\\dvdfab\\streamfab\\',
+             b'c:\\program files\\streamfab\\')
+    found = []
     for proc in proc_root.iterdir():
         if not proc.name.isdigit():
             continue
@@ -17,7 +20,21 @@ def installed_app_running(proc_root=Path('/proc')):
             args = (proc / 'cmdline').read_bytes().split(b'\0')
         except (OSError, PermissionError):
             continue
-        if (args and args[0].replace(b'/', b'\\').lower().endswith(b'\\streamfab64.exe')
+        if not args:
+            continue
+        exe = args[0].replace(b'/', b'\\').lower()
+        name = exe.rsplit(b'\\', 1)[-1]
+        if name in (b'streamupdate.exe', b'copy.exe') or (
+                exe.startswith(roots) and name in (b'streamfab64.exe', b'qcef.exe')):
+            found.append((int(proc.name), exe, args))
+    return found
+
+
+def installed_app_running(proc_root=Path('/proc')):
+    # The vendor currently launches the completed application with these
+    # installation-only flags. Unknown future handoffs must not trigger a stop.
+    for _, exe, args in streamfab_processes(proc_root):
+        if (exe.endswith(b'\\streamfab64.exe')
                 and b'--installmode' in args and b'--runapp' in args):
             return True
     return False
@@ -29,6 +46,105 @@ def request_restart(marker, parent):
     with os.fdopen(fd, 'w') as f:
         f.write('One post-install restart requested.\n')
     os.kill(parent, signal.SIGUSR1)
+
+
+def stop_streamfab(timeout=20):
+    """After the user's warning, terminate only recognized installed processes."""
+    if not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'):
+        print('Cannot safely identify processes for post-install restart.', file=sys.stderr)
+        return False
+    deadline = time.monotonic() + timeout
+    signaled = set()
+    while time.monotonic() < deadline:
+        processes = streamfab_processes()
+        if any(exe.endswith((b'\\streamupdate.exe', b'\\copy.exe')) for _, exe, _ in processes):
+            print('Update activity detected; post-install restart canceled.', file=sys.stderr)
+            return False
+        if not processes:
+            time.sleep(2)
+            return not streamfab_processes()
+        for pid, exe, _ in processes:
+            if pid in signaled:
+                continue
+            try:
+                fd = os.pidfd_open(pid)
+            except ProcessLookupError:
+                continue
+            try:
+                # Hold a pidfd across revalidation, preventing PID reuse from
+                # directing the signal to an unrelated process.
+                current = next((p for p in streamfab_processes() if p[0] == pid), None)
+                if current is None or current[1] != exe:
+                    continue
+                print(f'Terminating post-install StreamFab process {pid}.', flush=True)
+                signal.pidfd_send_signal(fd, signal.SIGTERM)
+                signaled.add(pid)
+            except ProcessLookupError:
+                pass
+            finally:
+                os.close(fd)
+        time.sleep(1)
+    print('StreamFab processes did not exit; post-install restart canceled.', file=sys.stderr)
+    return False
+
+
+def prepare_restart():
+    processes = streamfab_processes()
+    if any(exe.endswith((b'\\streamupdate.exe', b'\\copy.exe')) for _, exe, _ in processes):
+        print('Update activity detected; post-install restart canceled.', file=sys.stderr)
+        return False
+    try:
+        result = subprocess.run(['wineboot', '-e'], timeout=10, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f'Wine session shutdown failed; restart canceled: {exc}', file=sys.stderr)
+        return False
+    return result.returncode == 0 and stop_streamfab()
+
+
+def wait_for_pending_deadline(parent, delay=600):
+    deadline = time.monotonic() + delay
+    while time.monotonic() < deadline:
+        if os.getppid() != parent:
+            return False
+        time.sleep(min(5, max(0, deadline - time.monotonic())))
+    return os.getppid() == parent
+
+
+def pending_notice(parent, delay=600):
+    if not wait_for_pending_deadline(parent, delay):
+        return
+    import tkinter as tk
+    from Xlib import X, display
+    root = tk.Tk()
+    root.title('StreamFab setup still pending')
+    root.attributes('-topmost', True)
+    frame = tk.Frame(root, padx=16, pady=12, bg='#fff7df')
+    frame.pack(fill='both', expand=True)
+    tk.Label(frame, bg='#fff7df', justify='left', text=
+             'StreamFab setup has not completed its automatic restart after 10 minutes.\n'
+             'If installation is still in progress, let it finish. Otherwise,\n'
+             'restart the container to finish applying the selected fixes.').pack()
+    tk.Button(frame, text='Dismiss', command=root.destroy).pack(pady=(10, 0))
+    root.update_idletasks()
+    root.geometry(f'+{max(0, root.winfo_screenwidth() - root.winfo_reqwidth() - 24)}+36')
+    xdisplay = display.Display()
+    def raise_notice():
+        if os.getppid() != parent:
+            root.destroy()
+            return
+        window = xdisplay.create_resource_object('window', root.winfo_id())
+        for _ in range(8):
+            ancestor = window.query_tree().parent
+            if ancestor.id == xdisplay.screen().root.id:
+                break
+            window = ancestor
+        window.configure(stack_mode=X.Above)
+        xdisplay.flush()
+        root.after(1000, raise_notice)
+    print('Post-install automatic restart is still pending after 10 minutes.', flush=True)
+    raise_notice()
+    root.mainloop()
+    xdisplay.close()
 
 
 def main():
@@ -73,8 +189,9 @@ def main():
                 print(f'Post-install restart was not requested: {exc}', file=sys.stderr)
             root.destroy()
             return
-        text.set('StreamFab installation finished. The container will restart\n'
-                 f'in {remaining} seconds to finish setup. Save work or cancel.')
+        text.set('StreamFab installation finished. The container will close\n'
+                 f'StreamFab and restart in {remaining} seconds to finish setup.\n'
+                 'Unsaved work may be lost. Save work or cancel.')
         window = xdisplay.create_resource_object('window', root.winfo_id())
         for _ in range(8):
             ancestor = window.query_tree().parent
@@ -92,4 +209,9 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    if len(sys.argv) == 2 and sys.argv[1] == '--cleanup':
+        sys.exit(0 if prepare_restart() else 1)
+    elif len(sys.argv) == 3 and sys.argv[1] == '--pending':
+        pending_notice(int(sys.argv[2]))
+    else:
+        main()

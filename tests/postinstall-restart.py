@@ -22,6 +22,14 @@ with tempfile.TemporaryDirectory() as temp:
         assert mod.installed_app_running(proc) is expected
     cmd.unlink()
     assert not mod.installed_app_running(proc)
+    cmd.write_bytes(b'C:\\Program Files\\DVDFab\\StreamFab\\QCef.exe\0--type=renderer\0')
+    assert [item[0] for item in mod.streamfab_processes(proc)] == [123]
+    cmd.write_bytes(b'Z:\\opt\\streamfab\\WineOrderBridge.exe\0')
+    assert not mod.streamfab_processes(proc)
+    cmd.write_bytes(b'C:\\unrelated\\StreamFab64.exe\0--installmode\0--runapp\0')
+    assert not mod.installed_app_running(proc)
+    cmd.write_bytes(b'C:\\update\\StreamUpdate.exe\0')
+    assert [item[0] for item in mod.streamfab_processes(proc)] == [123]
     marker = proc / 'state' / 'postinstall-restart-requested'
     with patch.object(mod.signal, 'SIGUSR1', 10, create=True), patch.object(mod.os, 'kill') as send_signal:
         mod.request_restart(marker, 42)
@@ -34,4 +42,30 @@ with tempfile.TemporaryDirectory() as temp:
         else:
             raise AssertionError('Existing marker permitted a second restart')
         assert send_signal.call_count == 1
+    app = (123, b'c:\\program files\\dvdfab\\streamfab\\streamfab64.exe', [])
+    updater = (124, b'c:\\program files\\dvdfab\\streamfab\\streamupdate.exe', [])
+    with (patch.object(mod.os, 'pidfd_open', return_value=99, create=True),
+          patch.object(mod.os, 'close'),
+          patch.object(mod.signal, 'pidfd_send_signal', create=True) as send,
+          patch.object(mod.time, 'sleep'),
+          patch.object(mod, 'streamfab_processes', side_effect=[[app], [app], [], []])):
+        assert mod.stop_streamfab()
+        send.assert_called_once_with(99, mod.signal.SIGTERM)
+    with (patch.object(mod.os, 'pidfd_open', create=True) as open_pid,
+          patch.object(mod.signal, 'pidfd_send_signal', create=True),
+          patch.object(mod, 'streamfab_processes', return_value=[updater])):
+        assert not mod.stop_streamfab()
+        open_pid.assert_not_called()
+    with (patch.object(mod, 'streamfab_processes', return_value=[updater]),
+          patch.object(mod.subprocess, 'run') as run):
+        assert not mod.prepare_restart()
+        run.assert_not_called()
+    with (patch.object(mod.time, 'monotonic', side_effect=[0, 0, 0, 600]),
+          patch.object(mod.time, 'sleep') as sleep,
+          patch.object(mod.os, 'getppid', return_value=42)):
+        assert mod.wait_for_pending_deadline(42)
+        sleep.assert_called_once_with(5)
+    with (patch.object(mod.time, 'monotonic', side_effect=[0, 0]),
+          patch.object(mod.os, 'getppid', return_value=1)):
+        assert not mod.wait_for_pending_deadline(42)
 print('Post-install process detection checks passed.')

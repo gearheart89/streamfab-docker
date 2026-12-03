@@ -37,6 +37,10 @@ shutdown() {
 trap shutdown TERM INT
 postinstall_restart=0
 trap 'postinstall_restart=1' USR1
+if [ "${STREAMFAB_POSTINSTALL_RESTART:-}" = true ] &&
+   [ "${STREAMFAB_MEMORY_DEFERRED:-}" = 1 ]; then
+    python3 /opt/streamfab/postinstall-restart.py --pending "$$" &
+fi
 
 launch_windows() {
     if [ "${STREAMFAB_VIRTUAL_DESKTOP:-1}" = 1 ]; then
@@ -133,16 +137,28 @@ if [ -z "$app_path" ]; then
         wait "$restart_watcher" 2>/dev/null || true
     fi
     if [ "$postinstall_restart" -eq 1 ]; then
-        echo 'Post-install restart requested; closing Windows applications gracefully.'
-        if timeout 30 wineboot -e && timeout 30 wineserver -w; then
+        echo 'Post-install restart requested; asking Wine to close its session.'
+        if python3 /opt/streamfab/postinstall-restart.py --cleanup; then
             echo 'Post-install handoff complete; requesting one Docker restart.'
             exit 75
         fi
-        echo 'Graceful Windows shutdown failed; restart canceled. Check container logs.' >&2
+        echo 'StreamFab shutdown failed; restart canceled. Check container logs.' >&2
         idle 'Restart manually after closing applications.'
     fi
     app_path=$(find_app || true)
     [ -n "$app_path" ] || idle 'StreamFab was not found after the installer closed.'
+fi
+
+# Only the downloaded online bootstrap is disposable. Do this on the next
+# startup, after the old container has stopped and the installation is present.
+if [ "${STREAMFAB_ONLINE_INSTALLER:-0}" = 1 ] &&
+   [ -f "$WINEPREFIX/.streamfab-compat/postinstall-restart-requested" ] &&
+   [ -f /config/installers/streamfab_online.exe ]; then
+    if rm -f /config/installers/streamfab_online.exe; then
+        echo 'Removed the downloaded StreamFab setup bootstrap.'
+    else
+        echo 'Could not remove the downloaded StreamFab setup bootstrap.' >&2
+    fi
 fi
 
 cd "$(dirname "$app_path")"
