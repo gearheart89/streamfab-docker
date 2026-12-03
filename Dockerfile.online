@@ -1,6 +1,7 @@
 # The online bootstrap is fetched fresh at the first startup of each empty prefix.
 ARG STREAMFAB_RUNTIME_IMAGE=streamfab-local:winehq
 FROM ${STREAMFAB_RUNTIME_IMAGE}
+LABEL org.opencontainers.image.source="https://github.com/gearheart89/streamfab-docker"
 USER 0:0
 COPY --chmod=755 rootfs/refresh-ca.sh /usr/local/bin/streamfab-refresh-ca
 COPY --chmod=755 rootfs/map-storage.sh /usr/local/bin/streamfab-map-storage
