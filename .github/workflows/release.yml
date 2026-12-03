@@ -48,6 +48,13 @@ jobs:
           done
           echo 'Supervisor did not trigger the configured Docker restart.' >&2
           exit 1
+      - name: Test pending-notice geometry and stacking
+        run: |
+          set -eu
+          chmod +x tests/supervisor-stay.sh
+          id=$(docker run -d -v "$PWD/tests/supervisor-stay.sh:/startapp.sh:ro" -v "$PWD/tests/pending-notice-gui.py:/opt/test-notice.py:ro" streamfab:ci)
+          trap 'docker logs "$id"; docker rm -f "$id" >/dev/null' EXIT
+          docker exec -u app -e DISPLAY=:0 "$id" python3 /opt/test-notice.py
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io

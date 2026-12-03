@@ -117,6 +117,10 @@ def pending_notice(parent, delay=600):
     from Xlib import X, display
     root = tk.Tk()
     root.title('StreamFab setup still pending')
+    # Openbox may maximize ordinary app windows. This is an always-on-top
+    # notification, not an application window managed by Openbox.
+    root.overrideredirect(True)
+    root.resizable(False, False)
     root.attributes('-topmost', True)
     frame = tk.Frame(root, padx=16, pady=12, bg='#fff7df')
     frame.pack(fill='both', expand=True)
@@ -124,7 +128,6 @@ def pending_notice(parent, delay=600):
              'StreamFab setup has not completed its automatic restart after 10 minutes.\n'
              'If installation is still in progress, let it finish. Otherwise,\n'
              'restart the container to finish applying the selected fixes.').pack()
-    tk.Button(frame, text='Dismiss', command=root.destroy).pack(pady=(10, 0))
     root.update_idletasks()
     root.geometry(f'+{max(0, root.winfo_screenwidth() - root.winfo_reqwidth() - 24)}+36')
     xdisplay = display.Display()
