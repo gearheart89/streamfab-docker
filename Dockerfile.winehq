@@ -1,0 +1,39 @@
+# Diagnostic runtime variant; build the regular Dockerfile first.
+FROM streamfab-local:wine AS x11-flush-builder
+USER 0
+RUN add-pkg gcc-multilib libc6-dev gcc-mingw-w64-x86-64
+COPY rootfs/streamfab-control.c rootfs/recovery-policy.h /tmp/
+COPY rootfs/tray-style.c /tmp/tray-style.c
+RUN mkdir -p /opt/streamfab \
+    && x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -municode -mwindows \
+        /tmp/streamfab-control.c -o /opt/streamfab/StreamFabControl.exe \
+        -luser32 -lshell32 -lole32 -luuid -lgdi32 \
+    && x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -shared \
+        /tmp/tray-style.c -o /opt/streamfab/StreamFabTrayStyle-v2.dll -luser32 -lgdi32
+COPY rootfs/x11-flush.c /tmp/x11-flush.c
+RUN mkdir -p /opt/streamfab/lib/x86_64-linux-gnu /opt/streamfab/lib/i386-linux-gnu \
+    && cc -m64 -shared -fPIC -O2 -Wall -Wextra -Werror /tmp/x11-flush.c \
+        -o /opt/streamfab/lib/x86_64-linux-gnu/libstreamfab-x11-flush.so -ldl -pthread \
+    && cc -m32 -shared -fPIC -O2 -Wall -Wextra -Werror /tmp/x11-flush.c \
+        -o /opt/streamfab/lib/i386-linux-gnu/libstreamfab-x11-flush.so -ldl -pthread
+
+FROM streamfab-local:wine
+USER 0
+RUN add-pkg wget gnupg \
+    && mkdir -p /etc/apt/keyrings \
+    && wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key \
+    && wget -qO /etc/apt/sources.list.d/winehq-noble.sources https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources \
+    && add-pkg winehq-stable wine-stable-i386:i386
+ENV PATH="/opt/wine-stable/bin:${PATH}"
+RUN add-pkg libegl1 libegl-mesa0 python3-tk python3-xlib
+COPY --from=x11-flush-builder /opt/streamfab /opt/streamfab
+COPY --chmod=755 rootfs/startapp.sh /startapp.sh
+COPY --chmod=755 rootfs/refresh-ca.sh /usr/local/bin/streamfab-refresh-ca
+COPY --chmod=755 rootfs/map-storage.sh /usr/local/bin/streamfab-map-storage
+COPY --chmod=755 rootfs/control.sh /usr/local/bin/streamfab-control
+COPY --chmod=755 rootfs/desktop-size.sh /usr/local/bin/streamfab-desktop-size
+COPY --chmod=755 rootfs/updater-compat.py /usr/local/bin/streamfab-updater-compat
+COPY rootfs/recovery-panel.py /opt/streamfab/recovery-panel.py
+COPY --chmod=755 rootfs/recovery-panel-run.sh /etc/services.d/recovery-panel/run
+RUN touch /etc/services.d/recovery-panel/openbox.dep \
+    /etc/services.d/recovery-panel/respawn /etc/services.d/gui/recovery-panel.dep

@@ -1,0 +1,53 @@
+name: streamfab
+services:
+  streamfab:
+    build:
+      context: .
+      dockerfile: "${STREAMFAB_DOCKERFILE:-Dockerfile}"
+    image: "${STREAMFAB_IMAGE:-streamfab-local:wine}"
+    platform: linux/amd64
+    # No restart loop while we establish Wine compatibility.
+    restart: "no"
+    ports:
+      - "${STREAMFAB_BIND_IP:-127.0.0.1}:${STREAMFAB_PORT:-5800}:5800"
+    environment:
+      USER_ID: "${STREAMFAB_UID:-1000}"
+      GROUP_ID: "${STREAMFAB_GID:-1000}"
+      TZ: "America/Chicago"
+      DISPLAY_WIDTH: "1600"
+      DISPLAY_HEIGHT: "900"
+      WINEDEBUG: "${WINEDEBUG:--all}"
+      QT_OPENGL: "software"
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      STREAMFAB_SOFTWARE_RENDERING: "${STREAMFAB_SOFTWARE_RENDERING:-1}"
+      STREAMFAB_X11_FLUSH: "${STREAMFAB_X11_FLUSH-}"
+      STREAMFAB_NESTED_COMPOSITOR: "${STREAMFAB_NESTED_COMPOSITOR-}"
+      STREAMFAB_TEMP_FILE_FIX: "${STREAMFAB_TEMP_FILE_FIX-}"
+      STREAMFAB_RAM_PATCH: "${STREAMFAB_RAM_PATCH-}"
+      STREAMFAB_UPDATER_MAP_FIX: "${STREAMFAB_UPDATER_MAP_FIX-}"
+      STREAMFAB_RECOVERY_CONTROLS: "${STREAMFAB_RECOVERY_CONTROLS:-1}"
+      STREAMFAB_EMBED_TRAY: "${STREAMFAB_EMBED_TRAY:-1}"
+      STREAMFAB_MAXIMIZE: "${STREAMFAB_MAXIMIZE:-1}"
+      STREAMFAB_DISABLE_D3D11_WARP: "${STREAMFAB_DISABLE_D3D11_WARP:-0}"
+      STREAMFAB_VIRTUAL_DESKTOP: "${STREAMFAB_VIRTUAL_DESKTOP:-1}"
+      STREAMFAB_DESKTOP_SIZE: "${STREAMFAB_DESKTOP_SIZE:-1600x900}"
+      STREAMFAB_REFRESH_CA: "${STREAMFAB_REFRESH_CA:-0}"
+      STREAMFAB_INSTALLER: "${STREAMFAB_INSTALLER_DIR:-/installers}/${STREAMFAB_INSTALLER_NAME:-streamfab_x64_7060.exe}"
+    volumes:
+      - streamfab-config:/config
+      - type: bind
+        source: ./Base Installer
+        target: /installers
+        read_only: true
+      - type: bind
+        source: "${STREAMFAB_OUTPUT_DIR:-./downloads}"
+        target: /output
+      - type: bind
+        source: "${STREAMFAB_TEMP_DIR:-./temp}"
+        target: /temp
+    shm_size: "1gb"
+    stop_grace_period: 60s
+
+volumes:
+  streamfab-config:
+    name: "${STREAMFAB_CONFIG_VOLUME:-streamfab_streamfab-config}"

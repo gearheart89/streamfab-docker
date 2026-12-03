@@ -1,0 +1,35 @@
+# StreamFab in Docker
+
+Run the Windows version of StreamFab under Wine on a Linux/amd64 Docker host, with a browser-accessible desktop. StreamFab is installed from the vendor's online installer on first start and continues to manage its own application updates. A StreamFab license and access to the services you use may be required.
+
+This is an experimental community project. The first release was tested with Wine 11.23 on Docker Desktop; it has not yet been validated on Unraid or Mjolnir. A completed download and an in-app update were tested in isolated environments, but service compatibility can change.
+
+## Unraid
+
+Use the included `unraid/streamfab.xml` template with the image `ghcr.io/gearheart89/streamfab:latest`. Map `/config` to persistent appdata, `/temp` to a cache-pool directory if available, and `/output` to the desired share. Open the WebUI and complete the StreamFab installer. In StreamFab, choose a subfolder of `D:\` for downloads and a subfolder of `E:\` for temporary files; the root of the drive may not be accepted by its folder picker. Internet access is required for installation and application updates.
+
+Keep `/config` across image updates. Before permanently deleting an authorized instance or its Wine prefix, deauthorize it in StreamFab. Do not use the same prefix concurrently in two containers.
+
+## Experimental fixes
+
+The template groups five options under `Experimental fixes`, with `true` selected initially. Only the exact value `true` enables each fix; an unset variable or any other value selects the ordinary behavior.
+
+- `STREAMFAB_X11_FLUSH`: helps repair incomplete or stale window drawing.
+- `STREAMFAB_NESTED_COMPOSITOR`: composes window shadows inside the Wine desktop and follows Wine's window order. If its ordering helper fails, the normal desktop is restored.
+- `STREAMFAB_TEMP_FILE_FIX`: selects patched 32- and 64-bit Wine 11.23 temporary-file DLLs before Wine starts; otherwise the original Wine DLLs are selected.
+- `STREAMFAB_UPDATER_MAP_FIX`: fixes a known race in one identified StreamFab updater build. Unknown versions are untouched. Disabling the option restores the verified original if its backup is present.
+- `STREAMFAB_RAM_PATCH`: reduces browser memory usage for one verified `libcef.dll` build using a validated cache. Unknown or changed builds fall back to the normal Wine loader and show a notice. The first installation can require a restart to prepare the cache.
+
+The Wine DLL patch's source and build information are in `rootfs/wine-11.23`; the nested compositor's upstream license is in `rootfs/nested-compositor/LICENSE`. The RAM optimization is included in this project but has not been submitted to Wine.
+
+## Build locally
+
+```sh
+docker build -f Dockerfile -t streamfab-local:wine .
+docker build -f Dockerfile.wine1123 -t streamfab-local:wine1123 .
+docker build -f Dockerfile.online --build-arg STREAMFAB_RUNTIME_IMAGE=streamfab-local:wine1123 -t streamfab-local:online .
+```
+
+The image contains no StreamFab installer. An empty prefix fetches the current bootstrap from `STREAMFAB_INSTALLER_URL`, defaulting to the vendor URL in `rootfs/fetch-installer.sh`. Existing installations use the application's own updater. See `.env.example` for Compose settings.
+
+The browser desktop offers Start / Show and Recover Windows controls and a docked Wine tray. The container must be restarted to change environment variables; preserve its `/config` volume and authorization.

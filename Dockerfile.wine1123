@@ -1,0 +1,76 @@
+# Build streamfab-local:wine first, as for Dockerfile.winehq.
+# WineHQ and the patched DLLs are deliberately pinned together to Wine 11.23.
+FROM streamfab-local:wine AS helpers
+USER 0
+RUN add-pkg gcc-multilib libc6-dev gcc-mingw-w64-x86-64
+RUN add-pkg make pkg-config libx11-dev libxext-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxrender-dev
+COPY rootfs/nested-compositor /tmp/nested-compositor
+RUN make -C /tmp/nested-compositor -j2 \
+    && install -m 755 /tmp/nested-compositor/fastcompmgr /opt/nested-compositor \
+    && x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -municode -mwindows \
+       /tmp/nested-compositor/wine-order-bridge.c -o /opt/WineOrderBridge.exe -luser32
+COPY rootfs/streamfab-control.c rootfs/recovery-policy.h /tmp/
+COPY rootfs/tray-style.c rootfs/x11-flush.c /tmp/
+COPY rootfs/cef-memory /tmp/cef-memory
+RUN mkdir -p /opt/streamfab/lib/x86_64-linux-gnu /opt/streamfab/lib/i386-linux-gnu \
+    && mkdir -p /opt/streamfab/cef-memory \
+    && cc -m64 -shared -fPIC -O2 -Wall -Wextra -Werror /tmp/cef-memory/map.c -o /opt/streamfab/cef-memory/map.so -ldl -pthread \
+    && x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -municode -mwindows \
+       /tmp/streamfab-control.c -o /opt/streamfab/StreamFabControl.exe \
+       -luser32 -lshell32 -lole32 -luuid -lgdi32 \
+    && x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -shared \
+       /tmp/tray-style.c -o /opt/streamfab/StreamFabTrayStyle-v2.dll -luser32 -lgdi32 \
+    && cc -m64 -shared -fPIC -O2 -Wall -Wextra -Werror /tmp/x11-flush.c \
+       -o /opt/streamfab/lib/x86_64-linux-gnu/libstreamfab-x11-flush.so -ldl -pthread \
+    && cc -m32 -shared -fPIC -O2 -Wall -Wextra -Werror /tmp/x11-flush.c \
+       -o /opt/streamfab/lib/i386-linux-gnu/libstreamfab-x11-flush.so -ldl -pthread
+FROM streamfab-local:wine
+USER 0
+
+RUN add-pkg wget gnupg \
+    && mkdir -p /etc/apt/keyrings /config/log \
+    && wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key \
+    && wget -qO /etc/apt/sources.list.d/winehq-noble.sources https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources \
+    && apt-get -o Acquire::https::Timeout=30 -o Acquire::Retries=1 update \
+    && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::https::Timeout=30 -o Acquire::Retries=1 install -y --no-install-recommends \
+       winehq-devel=11.23~noble-1 wine-devel=11.23~noble-1 \
+       wine-devel-amd64=11.23~noble-1 wine-devel-i386:i386=11.23~noble-1 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV PATH="/opt/wine-devel/bin:${PATH}"
+RUN add-pkg libegl1 libegl-mesa0 libxi6 libxi6:i386 libxcomposite1 libxdamage1 python3-tk python3-xlib
+
+# Preserve the installed Wine DLLs and select the tested replacements before
+# the container supervisor starts any Wine process.
+RUN mkdir -p /opt/streamfab-msvcrt/original/x86_64 /opt/streamfab-msvcrt/original/i386 \
+    && cp /opt/wine-devel/lib/wine/x86_64-windows/msvcrt.dll /opt/streamfab-msvcrt/original/x86_64/msvcrt.dll \
+    && cp /opt/wine-devel/lib/wine/i386-windows/msvcrt.dll /opt/streamfab-msvcrt/original/i386/msvcrt.dll
+COPY --chmod=755 rootfs/wine-11.23/x86_64/msvcrt.dll /opt/streamfab-msvcrt/patched/x86_64/msvcrt.dll
+COPY --chmod=755 rootfs/wine-11.23/i386/msvcrt.dll /opt/streamfab-msvcrt/patched/i386/msvcrt.dll
+COPY rootfs/wine-11.23 /usr/share/doc/streamfab-wine-11.23
+RUN echo '69ceb5fcf96493850a2763ec32eb11ce5c35b87515e982a0d7b74e056003982f  /opt/streamfab-msvcrt/patched/x86_64/msvcrt.dll' | sha256sum -c - \
+    && echo '9ef9df213e73a2a4430e49f3d479e40f9a7846dc53f41b1e57bf40596aaad03b  /opt/streamfab-msvcrt/patched/i386/msvcrt.dll' | sha256sum -c - \
+    && test "$(wine --version)" = 'wine-11.23'
+
+COPY --from=helpers /opt/streamfab /opt/streamfab
+COPY --from=helpers /opt/nested-compositor /opt/streamfab/nested-compositor
+COPY --from=helpers /opt/WineOrderBridge.exe /opt/streamfab/WineOrderBridge.exe
+COPY rootfs/nested-compositor/supervisor.py /opt/streamfab/nested-supervisor.py
+COPY rootfs/nested-compositor/LICENSE /usr/share/doc/streamfab-nested-compositor/LICENSE
+COPY --chmod=755 rootfs/nested-compositor-run.sh /etc/services.d/nested-compositor/run
+RUN touch /etc/services.d/nested-compositor/openbox.dep \
+    /etc/services.d/gui/nested-compositor.dep
+COPY --chmod=755 rootfs/startapp.sh /opt/streamfab/startapp-core.sh
+COPY --chmod=755 rootfs/cef-memory/launch.sh /startapp.sh
+COPY rootfs/cef-memory/prepare.py rootfs/cef-memory/notice.py /opt/streamfab/cef-memory/
+COPY --chmod=755 rootfs/refresh-ca.sh /usr/local/bin/streamfab-refresh-ca
+COPY --chmod=755 rootfs/map-storage.sh /usr/local/bin/streamfab-map-storage
+COPY --chmod=755 rootfs/control.sh /usr/local/bin/streamfab-control
+COPY --chmod=755 rootfs/desktop-size.sh /usr/local/bin/streamfab-desktop-size
+COPY --chmod=755 rootfs/updater-compat.py /usr/local/bin/streamfab-updater-compat
+COPY rootfs/recovery-panel.py /opt/streamfab/recovery-panel.py
+COPY --chmod=755 rootfs/recovery-panel-run.sh /etc/services.d/recovery-panel/run
+RUN touch /etc/services.d/recovery-panel/openbox.dep \
+    /etc/services.d/recovery-panel/respawn /etc/services.d/gui/recovery-panel.dep
+COPY --chmod=755 rootfs/select-wine-dlls.sh /usr/local/bin/streamfab-init
+CMD ["/usr/local/bin/streamfab-init"]

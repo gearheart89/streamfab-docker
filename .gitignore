@@ -1,0 +1,6 @@
+.env
+Base Installer/
+downloads/
+temp/
+*.log
+__pycache__/

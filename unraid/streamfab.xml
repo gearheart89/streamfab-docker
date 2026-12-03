@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>streamfab</Name>
+  <Repository>ghcr.io/gearheart89/streamfab:latest</Repository>
+  <Registry>https://github.com/gearheart89/streamfab-docker/pkgs/container/streamfab</Registry>
+  <Network>bridge</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/gearheart89/streamfab-docker/issues</Support>
+  <Project>https://github.com/gearheart89/streamfab-docker</Project>
+  <Overview>StreamFab Windows application in Wine with a browser-accessible desktop. StreamFab remains responsible for its own in-app updates; persistent configuration and authorization are stored in the appdata mapping.</Overview>
+  <Category>Tools:MediaApp:Other</Category>
+  <WebUI>http://[IP]:[PORT:5800]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/gearheart89/streamfab-docker/main/unraid/streamfab.xml</TemplateURL>
+  <ExtraParams>--shm-size=1g --stop-timeout=60</ExtraParams>
+  <Config Name="Web desktop" Target="5800" Default="5800" Mode="tcp" Description="Browser desktop port." Type="Port" Display="always" Required="true" Mask="false"/>
+  <Config Name="Application data" Target="/config" Default="/mnt/user/appdata/streamfab" Mode="rw" Description="Persistent Wine prefix, StreamFab settings, authorization, and updater state. Do not delete while authorized." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Finished downloads" Target="/output" Default="/mnt/user/media/StreamFab" Mode="rw" Description="Finished StreamFab output directory." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Temporary download files" Target="/temp" Default="/mnt/cache/streamfab-temp" Mode="rw" Description="StreamFab temporary working files; place on cache if desired." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Timezone" Target="TZ" Default="America/Chicago" Mode="" Description="Container timezone." Type="Variable" Display="advanced-hide" Required="false" Mask="false"/>
+  <Config Name="UID" Target="USER_ID" Default="1000" Mode="" Description="Container user ID for mounted files." Type="Variable" Display="advanced-hide" Required="false" Mask="false"/>
+  <Config Name="GID" Target="GROUP_ID" Default="1000" Mode="" Description="Container group ID for mounted files." Type="Variable" Display="advanced-hide" Required="false" Mask="false"/>
+  <Config Name="Installer URL" Target="STREAMFAB_INSTALLER_URL" Default="https://www.dvdfab.cn/mlink/download.php?g=StreamFab_Online" Mode="" Description="URL used to fetch the current online installer when the Wine prefix has no StreamFab installation." Type="Variable" Display="advanced-hide" Required="false" Mask="false"/>
+  <Config Name="Experimental fixes: repaint" Target="STREAMFAB_X11_FLUSH" Default="true|false" Mode="" Description="Helps prevent stale or missing parts of StreamFab windows. Only true enables it; other values or removing the setting use Wine's normal drawing." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="Experimental fixes: shadows" Target="STREAMFAB_NESTED_COMPOSITOR" Default="true|false" Mode="" Description="Composes transparent shadows and corrects window stacking inside the Wine desktop. Wine 11.23 image only; other values or removing the setting use normal desktop composition." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="Experimental fixes: temporary files" Target="STREAMFAB_TEMP_FILE_FIX" Default="true|false" Mode="" Description="Uses the tested Wine temporary-file fix to prevent a StreamFab analysis crash. Wine 11.23 image only; other values or removing the setting use the original Wine DLLs." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="Experimental fixes: updater" Target="STREAMFAB_UPDATER_MAP_FIX" Default="true|false" Mode="" Description="Corrects a known crash in one verified StreamFab updater version. Other values or removing the setting restore the original updater when the verified backup is available." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="Experimental fixes: Ram-Patch" Target="STREAMFAB_RAM_PATCH" Default="true|false" Mode="" Description="Attempts to reduce browser memory use for a verified StreamFab version. Unknown versions fall back to Wine's standard loader. Only true enables it." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+</Container>
