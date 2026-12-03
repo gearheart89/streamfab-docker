@@ -14,7 +14,7 @@ The Unraid icon is derived from the [StreamFab logo](https://commons.wikimedia.o
 
 ## Experimental fixes
 
-The template groups five options under `Experimental fixes`, with `true` selected initially. Only the exact value `true` enables each fix; an unset variable or any other value selects the ordinary behavior.
+The template places five options labeled `Experimental fixes` together under **Show more settings**, with `true` selected initially. Only the exact value `true` enables each fix; an unset variable or any other value selects the ordinary behavior.
 
 - `STREAMFAB_X11_FLUSH`: helps repair incomplete or stale window drawing.
 - `STREAMFAB_NESTED_COMPOSITOR`: composes window shadows inside the Wine desktop and follows Wine's window order. If its ordering helper fails, the normal desktop is restored.
