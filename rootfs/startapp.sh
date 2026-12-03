@@ -86,7 +86,9 @@ find_app() {
 
 if [ ! -f "$WINEPREFIX/system.reg" ]; then
     echo 'Creating the persistent Windows environment...'
-    wineboot -i &
+    # Suppress only Wine's first-run Mono offer. Do not disable mscoree for
+    # StreamFab or later Wine processes; Mono can still be installed if needed.
+    WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}mscoree=d" wineboot -i &
     wait "$!" || idle 'Wine initialization failed; inspect container logs.'
     wait_for_windows
 fi

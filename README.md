@@ -20,6 +20,8 @@ The template groups five options under `Experimental fixes`, with `true` selecte
 - `STREAMFAB_UPDATER_MAP_FIX`: fixes a known race in one identified StreamFab updater build. Unknown versions are untouched. Disabling the option restores the verified original if its backup is present.
 - `STREAMFAB_RAM_PATCH`: reduces browser memory usage for one verified `libcef.dll` build using a validated cache. Unknown or changed builds fall back to the normal Wine loader and show a notice. The first installation can require a restart to prepare the cache.
 
+The memory optimization is prepared at container startup. If a warning appears, it stays until dismissed; after resolving the reported condition, restart the container to retry. A fresh installation does not show a warning merely because the browser files have not been installed yet. The Unraid template defaults to its `nobody:users` IDs (99:100); choose IDs matching your writable storage if your setup differs.
+
 The Wine DLL patch's source and build information are in `rootfs/wine-11.23`; the nested compositor's upstream license is in `rootfs/nested-compositor/LICENSE`. The RAM optimization is included in this project but has not been submitted to Wine.
 
 ## Build locally
