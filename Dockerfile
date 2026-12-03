@@ -2,7 +2,7 @@
 ARG GUI_BASE=jlesage/baseimage-gui:ubuntu-24.04-v4@sha256:7d8766b2ecbd03073aff5446186c5304fa86dfe42365af87fbe1224e97945241
 FROM ${GUI_BASE}
 
-USER 0
+USER 0:0
 RUN dpkg --add-architecture i386 \
     && add-pkg \
         wine wine64 wine32:i386 fonts-liberation fonts-noto-cjk \

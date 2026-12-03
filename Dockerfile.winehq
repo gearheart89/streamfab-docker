@@ -1,6 +1,6 @@
 # Diagnostic runtime variant; build the regular Dockerfile first.
 FROM streamfab-local:wine AS x11-flush-builder
-USER 0
+USER 0:0
 RUN add-pkg gcc-multilib libc6-dev gcc-mingw-w64-x86-64
 COPY rootfs/streamfab-control.c rootfs/recovery-policy.h /tmp/
 COPY rootfs/tray-style.c /tmp/tray-style.c
@@ -18,7 +18,7 @@ RUN mkdir -p /opt/streamfab/lib/x86_64-linux-gnu /opt/streamfab/lib/i386-linux-g
         -o /opt/streamfab/lib/i386-linux-gnu/libstreamfab-x11-flush.so -ldl -pthread
 
 FROM streamfab-local:wine
-USER 0
+USER 0:0
 RUN add-pkg wget gnupg \
     && mkdir -p /etc/apt/keyrings \
     && wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key \

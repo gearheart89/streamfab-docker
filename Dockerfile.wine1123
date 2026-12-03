@@ -1,7 +1,7 @@
 # Build streamfab-local:wine first, as for Dockerfile.winehq.
 # WineHQ and the patched DLLs are deliberately pinned together to Wine 11.23.
 FROM streamfab-local:wine AS helpers
-USER 0
+USER 0:0
 RUN add-pkg gcc-multilib libc6-dev gcc-mingw-w64-x86-64
 RUN add-pkg make pkg-config libx11-dev libxext-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxrender-dev
 COPY rootfs/nested-compositor /tmp/nested-compositor
@@ -25,7 +25,7 @@ RUN mkdir -p /opt/streamfab/lib/x86_64-linux-gnu /opt/streamfab/lib/i386-linux-g
     && cc -m32 -shared -fPIC -O2 -Wall -Wextra -Werror /tmp/x11-flush.c \
        -o /opt/streamfab/lib/i386-linux-gnu/libstreamfab-x11-flush.so -ldl -pthread
 FROM streamfab-local:wine
-USER 0
+USER 0:0
 
 RUN add-pkg wget gnupg \
     && mkdir -p /etc/apt/keyrings /config/log \

@@ -1,7 +1,7 @@
 # The online bootstrap is fetched fresh at the first startup of each empty prefix.
 ARG STREAMFAB_RUNTIME_IMAGE=streamfab-local:winehq
 FROM ${STREAMFAB_RUNTIME_IMAGE}
-USER 0
+USER 0:0
 COPY --chmod=755 rootfs/refresh-ca.sh /usr/local/bin/streamfab-refresh-ca
 COPY --chmod=755 rootfs/map-storage.sh /usr/local/bin/streamfab-map-storage
 COPY --chmod=755 rootfs/fetch-installer.sh /usr/local/bin/streamfab-fetch-installer
