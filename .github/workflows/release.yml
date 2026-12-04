@@ -4,6 +4,11 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      maximize_only:
+        description: Run the isolated maximize fixture against the existing test image
+        type: boolean
+        default: false
 permissions:
   contents: read
   packages: write
@@ -16,16 +21,29 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Prepare existing maximize test image
+        if: ${{ inputs.maximize_only }}
+        run: |
+          set -eu
+          docker pull ghcr.io/gearheart89/streamfab:sha-d299fdb226d3778c81137e9a9fdcf4d37e718937
+          docker tag ghcr.io/gearheart89/streamfab:sha-d299fdb226d3778c81137e9a9fdcf4d37e718937 streamfab:ci
+          if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y gcc-mingw-w64-x86-64
+          fi
       - name: Build Wine and StreamFab images
+        if: ${{ !inputs.maximize_only }}
         run: |
           set -eu
           docker build -f Dockerfile -t streamfab-local:wine .
           docker build -f Dockerfile.wine1123 -t streamfab-local:wine1123 .
           docker build -f Dockerfile.online --build-arg STREAMFAB_RUNTIME_IMAGE=streamfab-local:wine1123 -t streamfab:ci .
       - name: Check packaged helpers
+        if: ${{ !inputs.maximize_only }}
         run: |
           docker run --rm --entrypoint /bin/sh streamfab:ci -c 'set -e; test -x /usr/local/bin/streamfab-init; test -x /opt/streamfab/nested-compositor; test -f /opt/streamfab/WineOrderBridge.exe; test -f /opt/streamfab/cef-memory/map.so; test -x /usr/local/bin/streamfab-fetch-installer; ldd /opt/streamfab/nested-compositor > /tmp/ldd; ! grep -q "not found" /tmp/ldd'
       - name: Test installer and updater switching
+        if: ${{ !inputs.maximize_only }}
         run: |
           sh tests/first-start.sh
           python3 tests/postinstall-restart.py
@@ -38,6 +56,7 @@ jobs:
           docker run --rm --entrypoint python3 -v "$PWD/rootfs/updater-compat.py:/opt/compat.py:ro" -v "$PWD/tests/updater-switch-check.py:/opt/test.py:ro" streamfab:ci /opt/test.py
           docker run --rm --entrypoint python3 -v "$PWD/tests/postinstall-linux-integration.py:/opt/test-postinstall.py:ro" streamfab:ci /opt/test-postinstall.py
       - name: Test Docker restart policy with the real supervisor
+        if: ${{ !inputs.maximize_only }}
         run: |
           set -eu
           chmod +x tests/supervisor-failure.sh
@@ -51,6 +70,7 @@ jobs:
           echo 'Supervisor did not trigger the configured Docker restart.' >&2
           exit 1
       - name: Test pending-notice geometry and stacking
+        if: ${{ !inputs.maximize_only }}
         run: |
           set -eu
           chmod +x tests/supervisor-stay.sh
@@ -64,8 +84,12 @@ jobs:
       - name: Test maximized Wine window with recovery controller
         run: |
           set -eu
-          docker build -f Dockerfile.wine1123 --target helpers -t streamfab:helpers .
-          docker run --rm --entrypoint x86_64-w64-mingw32-gcc -v "$PWD/tests:/tests" streamfab:helpers -std=c11 -Wall -Wextra -Werror -municode -mwindows /tests/maximize-fixture.c -o /tests/maximize-fixture.exe -luser32
+          if [ '${{ inputs.maximize_only }}' = true ]; then
+            x86_64-w64-mingw32-gcc -std=c11 -Wall -Wextra -Werror -municode -mwindows tests/maximize-fixture.c -o tests/maximize-fixture.exe -luser32
+          else
+            docker build -f Dockerfile.wine1123 --target helpers -t streamfab:helpers .
+            docker run --rm --entrypoint x86_64-w64-mingw32-gcc -v "$PWD/tests:/tests" streamfab:helpers -std=c11 -Wall -Wextra -Werror -municode -mwindows /tests/maximize-fixture.c -o /tests/maximize-fixture.exe -luser32
+          fi
           chmod +x tests/maximize-fixture.sh
           id=$(docker run -d -e DISPLAY_WIDTH=1600 -e DISPLAY_HEIGHT=900 -e STREAMFAB_MAXIMIZE=0 -e STREAMFAB_EMBED_TRAY=0 -v "$PWD/tests/maximize-fixture.sh:/startapp.sh:ro" -v "$PWD/tests/maximize-fixture.exe:/opt/maximize-fixture.exe:ro" streamfab:ci)
           trap 'docker logs "$id"; docker rm -f "$id" >/dev/null' EXIT
@@ -77,11 +101,13 @@ jobs:
           docker exec "$id" cat /tmp/streamfab-maximize-result.txt
           docker exec "$id" grep -q '^PASS ' /tmp/streamfab-maximize-result.txt
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        if: ${{ !inputs.maximize_only }}
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish image
+        if: ${{ !inputs.maximize_only }}
         env:
           REVISION: ${{ github.sha }}
           GIT_REF: ${{ github.ref }}
