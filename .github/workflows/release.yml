@@ -61,6 +61,20 @@ jobs:
             sleep 1
           done
           docker exec -u app -e DISPLAY=:0 "$id" python3 /opt/test-notice.py
+      - name: Test maximized Wine window with recovery controller
+        run: |
+          set -eu
+          docker build -f Dockerfile.wine1123 --target helpers -t streamfab:helpers .
+          docker run --rm --entrypoint x86_64-w64-mingw32-gcc -v "$PWD/tests:/tests" streamfab:helpers -std=c11 -Wall -Wextra -Werror -municode -mwindows /tests/maximize-fixture.c -o /tests/maximize-fixture.exe -luser32
+          chmod +x tests/maximize-fixture.sh
+          id=$(docker run -d -e DISPLAY_WIDTH=1600 -e DISPLAY_HEIGHT=900 -e STREAMFAB_MAXIMIZE=0 -e STREAMFAB_EMBED_TRAY=0 -v "$PWD/tests/maximize-fixture.sh:/startapp.sh:ro" -v "$PWD/tests/maximize-fixture.exe:/tmp/maximize-fixture.exe:ro" streamfab:ci)
+          trap 'docker logs "$id"; docker rm -f "$id" >/dev/null' EXIT
+          for attempt in $(seq 1 90); do
+            docker exec "$id" test -f /tmp/streamfab-maximize-result.txt && break
+            sleep 2
+          done
+          docker exec "$id" cat /tmp/streamfab-maximize-result.txt
+          docker exec "$id" grep -q '^PASS ' /tmp/streamfab-maximize-result.txt
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
