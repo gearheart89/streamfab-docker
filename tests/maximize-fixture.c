@@ -1,7 +1,11 @@
 /* Isolated Wine fixture: check that the recovery controller leaves a
  * maximized, Qt-style frameless window maximized and sized to the desktop. */
+#ifndef UNICODE
 #define UNICODE
+#endif
+#ifndef _UNICODE
 #define _UNICODE
+#endif
 #include <windows.h>
 #include <stdio.h>
 
