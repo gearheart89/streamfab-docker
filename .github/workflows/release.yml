@@ -29,6 +29,8 @@ jobs:
         run: |
           sh tests/first-start.sh
           python3 tests/postinstall-restart.py
+          cc -std=c11 -Wall -Wextra -Werror tests/recovery-policy.c -o /tmp/recovery-policy-test
+          /tmp/recovery-policy-test
           sh -n rootfs/startapp.sh rootfs/desktop-size.sh rootfs/cef-memory/launch.sh
           test -s unraid/ICON-ATTRIBUTION.md
           grep -q 'CC BY-SA 4.0' README.md

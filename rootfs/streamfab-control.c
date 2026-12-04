@@ -490,6 +490,10 @@ static BOOL CALLBACK close_promotional_window(HWND window, LPARAM unused)
 }
 static void auto_recover(BOOL layout_changed)
 {
+    static HWND adjusted_maximized;
+    static DWORD adjusted_pid;
+    static RECT adjusted_area;
+    static BOOL was_zoomed;
     Snapshot s = snapshot();
     RECT area = work_area(), r;
     unsigned i;
@@ -514,9 +518,26 @@ static void auto_recover(BOOL layout_changed)
             if (maximize_new) fit_window(s.main, TRUE, TRUE);
         }
     }
-    if (s.main && IsZoomed(s.main) && !pending_restore && GetWindowRect(s.main, &r) && !EqualRect(&r, &area))
-        show_existing(&s, TRUE);
-    (void)layout_changed;
+    if (s.main && IsZoomed(s.main) && !pending_restore) {
+        GetWindowThreadProcessId(s.main, &pid);
+        /* Do not restore the window merely to make room for the panel: doing
+         * so undoes the user's maximize request and leaves its old size. Fit
+         * the maximized HWND once per maximize/layout change instead. */
+        if (!was_zoomed || adjusted_maximized != s.main || adjusted_pid != pid ||
+            layout_changed || !EqualRect(&adjusted_area, &area)) {
+            if (GetWindowRect(s.main, &r) && !EqualRect(&r, &area))
+                SetWindowPos(s.main, NULL, area.left, area.top,
+                             area.right - area.left, area.bottom - area.top,
+                             SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            adjusted_maximized = s.main;
+            adjusted_pid = pid;
+            adjusted_area = area;
+        }
+        was_zoomed = TRUE;
+    } else {
+        was_zoomed = FALSE;
+        adjusted_maximized = NULL;
+    }
     if (GetTickCount64() > status_until) {
         status(s.updater ? L"Updater active. Window recovery remains available." :
                L"Show: Ctrl+Alt+S     Recover: Ctrl+Alt+Home");
