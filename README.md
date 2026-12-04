@@ -38,4 +38,6 @@ docker build -f Dockerfile.online --build-arg STREAMFAB_RUNTIME_IMAGE=streamfab-
 
 The image contains no StreamFab installer. An empty prefix fetches the current bootstrap from `STREAMFAB_INSTALLER_URL`, defaulting to the vendor URL in `rootfs/fetch-installer.sh`. Existing installations use the application's own updater. See `.env.example` for Compose settings.
 
+The release workflow stores BuildKit caches as separate `buildcache-*` tags in GHCR. Each Git ref has separate base and Wine caches; release image tags remain separate. The workflow builds the `wine-dependencies` target before adding frequently changed application scripts, so script edits can reuse the Wine package layers. A missing cache triggers a normal rebuild. Cache tags contain intermediate build layers: never put credentials, private data, or downloaded account material in the build context. Changing a cache tag does not delete versioned release images.
+
 The browser desktop offers Start / Show and Recover Windows controls and a docked Wine tray. The container must be restarted to change environment variables; preserve its `/config` volume and authorization.

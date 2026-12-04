@@ -21,6 +21,20 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      # Registry caches outlive Actions' inactivity-based cache eviction.
+      # The containerd image store lets the default Buildx driver export cache
+      # and still load each local image for the following Dockerfile.
+      - uses: docker/setup-docker-action@e43656e248c0bd0647d3f5c195d116aacf6fcaf4 # v4
+        if: ${{ !inputs.maximize_only }}
+        with:
+          daemon-config: |
+            {"features": {"containerd-snapshotter": true}}
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        if: ${{ !inputs.maximize_only }}
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Prepare existing maximize test image
         if: ${{ inputs.maximize_only }}
         run: |
@@ -35,9 +49,14 @@ jobs:
         if: ${{ !inputs.maximize_only }}
         run: |
           set -eu
-          docker build -f Dockerfile -t streamfab-local:wine .
-          docker build -f Dockerfile.wine1123 -t streamfab-local:wine1123 .
-          docker build -f Dockerfile.online --build-arg STREAMFAB_RUNTIME_IMAGE=streamfab-local:wine1123 -t streamfab:ci .
+          # Separate refs prevent branches/tags from overwriting main's cache.
+          scope=$(printf '%s' "$GITHUB_REF" | sha256sum | cut -c1-16)
+          cache="ghcr.io/gearheart89/streamfab:buildcache-$scope"
+          docker buildx build --load --target wine-dependencies -f Dockerfile -t streamfab-local:wine \
+            --cache-from "type=registry,ref=${cache}-base" --cache-to "type=registry,ref=${cache}-base,mode=max" .
+          docker buildx build --load -f Dockerfile.wine1123 -t streamfab-local:wine1123 \
+            --cache-from "type=registry,ref=${cache}-wine" --cache-to "type=registry,ref=${cache}-wine,mode=max" .
+          docker buildx build --load -f Dockerfile.online --build-arg STREAMFAB_RUNTIME_IMAGE=streamfab-local:wine1123 -t streamfab:ci .
       - name: Check packaged helpers
         if: ${{ !inputs.maximize_only }}
         run: |
@@ -102,12 +121,6 @@ jobs:
           done
           docker exec "$id" cat /tmp/streamfab-maximize-result.txt
           docker exec "$id" grep -q '^PASS ' /tmp/streamfab-maximize-result.txt
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        if: ${{ !inputs.maximize_only }}
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish image
         if: ${{ !inputs.maximize_only }}
         env:
