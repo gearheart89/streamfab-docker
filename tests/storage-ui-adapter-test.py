@@ -1,7 +1,7 @@
 import importlib.util
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 path = Path(__file__).resolve().parents[1] / 'rootfs/storage-ui-adapter.py'
 spec = importlib.util.spec_from_file_location('storage_adapter', path)
@@ -16,22 +16,63 @@ class AdapterTests(unittest.TestCase):
         self.ui.invoke = Mock()
 
     def test_probe_distinguishes_absent_from_inspection_error(self):
-        self.ui.invoke.return_value = (0, 0, 0, 0)
+        self.ui.invoke.return_value = (0, 0, 0, 0, 0)
         self.assertTrue(self.ui.probe('save'))
-        self.ui.invoke.return_value = (20, 0, 0, 0)
+        self.ui.invoke.return_value = (20, 0, 0, 0, 0)
         self.assertFalse(self.ui.probe('save'))
-        self.ui.invoke.return_value = (6, 0, 0, 0)
+        self.ui.invoke.return_value = (6, 0, 0, 0, 0)
         with self.assertRaises(module.AdapterError): self.ui.probe('save')
-        self.ui.invoke.return_value = (21, 0, 0, 0)
+        self.ui.invoke.return_value = (21, 0, 0, 0, 0)
         with self.assertRaises(module.AdapterError): self.ui.probe('save')
 
     def test_failed_input_request_fails_closed(self):
-        self.ui.invoke.return_value = (30, 0, 0, 0)
+        self.ui.invoke.return_value = (30, 0, 0, 0, 0)
         with self.assertRaises(module.AdapterError): self.ui.action('save')
+
+    def test_try_action_retries_only_when_control_absent(self):
+        self.ui.invoke.return_value = (20, 0, 0, 0, 0)
+        self.assertFalse(self.ui.try_action('settings'))
+        self.ui.invoke.return_value = (21, 0, 0, 0, 0)
+        with self.assertRaises(module.AdapterError): self.ui.try_action('settings')
 
     def test_unsupported_picker_path_does_not_click(self):
         self.assertFalse(self.ui.select_directory('DVDFabTmpDir', 'E:/Other'))
         self.ui.invoke.assert_not_called()
+
+    def test_navigation_deadline_restarts_after_verified_progress(self):
+        self.ui.timeout = 90
+        self.ui.cancelled = lambda: False
+        self.ui.check = Mock()
+        self.ui.invoke.side_effect = [(0, 123, 1, 0, 0), (0, 0, 0, 7, 0)]
+        self.ui.wait = lambda predicate: predicate()
+        state = {'step': 0}
+        self.ui.state = lambda: 1 if state['step'] == 0 else 128 | 16
+        def probe(name):
+            if name == 'ready' and state['step'] >= 1: return True
+            if name == 'trial' and state['step'] == 0: return True
+            if name == 'storage' and state['step'] == 1: return True
+            if name == 'temp' and state['step'] == 2: return True
+            return False
+        def action(name):
+            if name == 'trial': state['step'] = 1
+            elif name == 'storage': state['step'] = 2
+        self.ui.probe = probe
+        self.ui.action = action
+        with patch.object(module.time, 'monotonic', side_effect=[0, 0, 0, 100, 100]):
+            self.assertTrue(self.ui.open_storage())
+        self.assertEqual(state['step'], 2)
+
+    def test_first_run_prompt_takes_priority_over_visible_main(self):
+        self.ui.timeout = 90
+        self.ui.cancelled = lambda: False
+        self.ui.check = Mock()
+        self.ui.invoke.side_effect = [(0, 123, 1, 0, 0), (0, 0, 0, 7, 0)]
+        self.ui.wait = lambda predicate: predicate()
+        self.ui.state = Mock(side_effect=[128 | 32 | 1, 128 | 8])
+        self.ui.probe = Mock(return_value=False)
+        self.ui.action = Mock()
+        self.assertTrue(self.ui.open_storage())
+        self.ui.action.assert_called_once_with('trial')
 
 
 if __name__ == '__main__': unittest.main()

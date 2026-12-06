@@ -7,7 +7,9 @@
 #define _UNICODE
 #endif
 #define COBJMACROS
+#ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0601
+#endif
 #include <windows.h>
 #include <initguid.h>
 #include <uiautomation.h>
@@ -20,6 +22,133 @@
 static HWND discovered_app;
 static unsigned discovered_count;
 static unsigned discovered_major;
+static unsigned discovered_state;
+
+enum {
+    STATE_TRIAL = 1, STATE_LICENSE = 2, STATE_NEWS = 4, STATE_TEMP = 8,
+    STATE_STORAGE = 16, STATE_SETTINGS = 32, STATE_ACCOUNT = 64, STATE_READY = 128
+};
+
+typedef struct {
+    HWND app;
+    DWORD pid;
+    IUIAutomation *uia;
+    IUIAutomationCondition *condition;
+    ULONGLONG deadline;
+    unsigned nodes, counts[6], license_count, news_count, other_windows;
+    BOOL incomplete, popup_only;
+} StateSearch;
+
+typedef struct { unsigned unauthorized, start; } LicenseWindow;
+
+static void state_tree(StateSearch *s, IUIAutomationElement *element, unsigned depth, LicenseWindow *license)
+{
+    CONTROLTYPEID type = 0; BSTR name = NULL; IUIAutomationElementArray *children = NULL;
+    int count = 0, i;
+    if (depth > 24 || s->nodes >= 1024 || GetTickCount64() >= s->deadline) {
+        s->incomplete = TRUE; return;
+    }
+    s->nodes++;
+    if (FAILED(IUIAutomationElement_get_CurrentControlType(element, &type))) { s->incomplete = TRUE; return; }
+    if (type == 50000 || type == 50004 || type == 50013 || type == 50020) {
+        if (FAILED(IUIAutomationElement_get_CurrentName(element, &name))) { s->incomplete = TRUE; return; }
+        if (name) {
+            if (type == 50000 && !_wcsicmp(name, L"Start Free Trial")) s->counts[0]++;
+            else if (type == 50004 && !_wcsicmp(name, L"Temp Directory")) s->counts[1]++;
+            else if (type == 50013 && !_wcsicmp(name, L"Downloads and storage")) s->counts[2]++;
+            else if (type == 50000 && !_wcsicmp(name, L"Settings")) s->counts[3]++;
+            else if (type == 50020 && !_wcsicmp(name, L"My Account")) s->counts[4]++;
+            else if (license && type == 50020 && !_wcsicmp(name, L"Unauthorized")) license->unauthorized++;
+            else if (license && type == 50000 && !_wcsicmp(name, L"Start StreamFab")) license->start++;
+        }
+        SysFreeString(name);
+    }
+    if (FAILED(IUIAutomationElement_FindAll(element, TreeScope_Children, s->condition, &children))) {
+        s->incomplete = TRUE; return;
+    }
+    if (!children) return;
+    if (FAILED(IUIAutomationElementArray_get_Length(children, &count))) s->incomplete = TRUE;
+    else for (i = 0; i < count && !s->incomplete; i++) {
+        IUIAutomationElement *child = NULL;
+        if (FAILED(IUIAutomationElementArray_GetElement(children, i, &child)) || !child) { s->incomplete = TRUE; break; }
+        state_tree(s, child, depth + 1, license);
+        IUIAutomationElement_Release(child);
+    }
+    IUIAutomationElementArray_Release(children);
+}
+
+static BOOL CALLBACK collect_state(HWND window, LPARAM param)
+{
+    StateSearch *s = (StateSearch *)param;
+    DWORD pid = 0; WCHAR cls[128], title[256]; IUIAutomationElement *element = NULL;
+    LicenseWindow license = {0};
+    if (s->incomplete || !IsWindowVisible(window)) return TRUE;
+    GetWindowThreadProcessId(window, &pid);
+    if (pid != s->pid || !GetClassNameW(window, cls, 128) ||
+        wcsncmp(cls, L"Qt", 2) || !wcsstr(cls, L"QWindow")) return TRUE;
+    if (GetWindowTextW(window, title, 256) && !wcscmp(title, L"StreamFab News")) {
+        s->news_count++;
+        return TRUE; /* Its page does not affect setup control selection. */
+    }
+    if (s->popup_only && !wcsstr(cls, L"QWindowPopup")) {
+        if (window != s->app) s->other_windows++;
+        return TRUE;
+    }
+    if (SUCCEEDED(IUIAutomation_ElementFromHandle(s->uia, window, &element)) && element) {
+        state_tree(s, element, 0, GetWindow(window, GW_OWNER) == s->app ? &license : NULL);
+        IUIAutomationElement_Release(element);
+        if (license.unauthorized && license.start) {
+            if (license.unauthorized != 1 || license.start != 1) s->incomplete = TRUE;
+            else s->license_count++;
+        }
+    } else s->incomplete = TRUE;
+    return TRUE;
+}
+
+static int read_state(HWND app)
+{
+    StateSearch s = {0}; HRESULT hr; unsigned i;
+    s.app = app; GetWindowThreadProcessId(app, &s.pid);
+    if (!s.pid || FAILED(CoInitializeEx(NULL, COINIT_MULTITHREADED))) return 4;
+    hr = CoCreateInstance(&CLSID_CUIAutomation, NULL, CLSCTX_INPROC_SERVER,
+                          &IID_IUIAutomation, (void **)&s.uia);
+    if (SUCCEEDED(hr)) hr = IUIAutomation_CreateTrueCondition(s.uia, &s.condition);
+    if (FAILED(hr) || !s.uia || !s.condition) { hr = 5; goto done; }
+    s.deadline = GetTickCount64() + 40000;
+    if (IsWindowVisible(app) && IsWindowEnabled(app)) {
+        /* The account menu is a separate popup. Find it without traversing
+         * the much larger home page when Settings is already exposed. */
+        s.popup_only = TRUE;
+        EnumWindows(collect_state, (LPARAM)&s);
+        if (s.incomplete || s.news_count > 1 || s.counts[3] > 1) { hr = 6; goto done; }
+        if (s.news_count || (s.counts[3] && !s.other_windows)) {
+            discovered_state = STATE_READY | (s.news_count ? STATE_NEWS : 0) |
+                               (s.counts[3] ? STATE_SETTINGS : 0);
+            hr = 0;
+            goto done;
+        }
+        s.popup_only = FALSE;
+        s.nodes = 0;
+        s.deadline = GetTickCount64() + 40000;
+    }
+    EnumWindows(collect_state, (LPARAM)&s);
+    if (s.incomplete || s.license_count > 1 || s.news_count > 1) { hr = 6; goto done; }
+    for (i = 0; i < 5; i++) if (s.counts[i] > 1) { hr = 21; goto done; }
+    if (s.counts[0]) discovered_state |= STATE_TRIAL;
+    if (s.license_count) discovered_state |= STATE_LICENSE;
+    if (s.news_count) discovered_state |= STATE_NEWS;
+    if (s.counts[1]) discovered_state |= STATE_TEMP;
+    if (s.counts[2]) discovered_state |= STATE_STORAGE;
+    if (s.counts[3]) discovered_state |= STATE_SETTINGS;
+    if (s.counts[4]) discovered_state |= STATE_ACCOUNT;
+    if (IsWindowVisible(app) && IsWindowEnabled(app)) discovered_state |= STATE_READY;
+    hr = 0;
+done:
+    if (s.condition) IUIAutomationCondition_Release(s.condition);
+    if (s.uia) IUIAutomation_Release(s.uia);
+    CoUninitialize();
+    return (int)hr;
+}
 
 /* The coordinator supplies a private boot-session cancellation path. */
 static BOOL setup_canceled(void)
@@ -55,6 +184,10 @@ typedef struct {
     CONTROLTYPEID type;
     HWND app;
     BOOL require_owner;
+    unsigned scope; /* 0: any Qt window, 1: main, 2: popup */
+    BOOL license_mode;
+    HWND license_button_window;
+    unsigned license_buttons;
     HWND window;
     RECT rect;
     RECT buttons[128];
@@ -89,6 +222,15 @@ static void search_tree(Search *s, HWND window, IUIAutomationElement *element, u
         } else {
             s->buttons[s->button_count] = button;
             s->button_windows[s->button_count++] = window;
+        }
+        if (s->license_mode) {
+            BSTR button_name = NULL;
+            if (FAILED(IUIAutomationElement_get_CurrentName(element, &button_name))) s->incomplete = TRUE;
+            else if (button_name && !_wcsicmp(button_name, L"Start StreamFab")) {
+                s->license_button_window = window;
+                s->license_buttons++;
+            }
+            SysFreeString(button_name);
         }
     }
     if (type == s->type) {
@@ -131,6 +273,8 @@ static BOOL CALLBACK find_control(HWND window, LPARAM param)
     GetWindowThreadProcessId(window, &window_pid);
     if (!app_pid || app_pid != window_pid || !GetClassNameW(window, cls, 128) ||
         wcsncmp(cls, L"Qt", 2) || !wcsstr(cls, L"QWindow")) return TRUE;
+    if ((s->scope == 1 && window != s->app) ||
+        (s->scope == 2 && !wcsstr(cls, L"QWindowPopup"))) return TRUE;
     if (SUCCEEDED(IUIAutomation_ElementFromHandle(s->uia, window, &element)) && element) {
         search_tree(s, window, element, 0);
         IUIAutomationElement_Release(element);
@@ -240,6 +384,9 @@ static int run(int argc, WCHAR **argv)
     s.app = (HWND)(ULONG_PTR)wcstoull(argv[2], NULL, 0);
     if (!IsWindow(s.app) || !GetClassNameW(s.app, app_class, 128) ||
         wcsncmp(app_class, L"Qt", 2) || !wcsstr(app_class, L"QWindowIcon")) return 3;
+    if (!wcscmp(action, L"state")) return read_state(s.app);
+    if (probe && !wcscmp(action, L"ready"))
+        return IsWindowVisible(s.app) && IsWindowEnabled(s.app) ? 0 : 20;
     if (!wcscmp(action, L"version")) return app_major_version(s.app);
     if (!wcscmp(action, L"picker")) {
         PickerSearch picker = {0};
@@ -259,9 +406,13 @@ static int run(int argc, WCHAR **argv)
         if (setup_canceled()) return 30;
         return PostMessageW(news.window, WM_CLOSE, 0, 0) ? 0 : 9;
     }
-    if (!wcscmp(action, L"license")) { s.label = L"Unauthorized"; s.type = 50020; s.require_owner = TRUE; box = FALSE; }
+    if (!wcscmp(action, L"license")) { s.label = L"Unauthorized"; s.type = 50020; s.require_owner = TRUE; s.license_mode = TRUE; box = FALSE; }
     else
     if (!selector(action, &s.label, &s.type, &box)) return 2;
+    if (!wcscmp(action, L"settings")) s.scope = 2;
+    else if (!wcscmp(action, L"account") || !wcscmp(action, L"storage") ||
+             !wcscmp(action, L"temp") || !wcscmp(action, L"output") ||
+             !wcscmp(action, L"disable-folder") || !wcscmp(action, L"save")) s.scope = 1;
     GetWindowThreadProcessId(s.app, &pid);
     if (!pid || FAILED(CoInitializeEx(NULL, COINIT_MULTITHREADED))) return 4;
     hr = CoCreateInstance(&CLSID_CUIAutomation, NULL, CLSCTX_INPROC_SERVER,
@@ -275,11 +426,7 @@ static int run(int argc, WCHAR **argv)
     if (s.matches != 1 || !IsWindowVisible(s.window)) { hr = 21; goto done; }
     if (!wcscmp(action, L"license")) {
         HWND dialog = s.window;
-        if (GetWindow(dialog, GW_OWNER) != s.app) { hr = 22; goto done; }
-        s.label = L"Start StreamFab"; s.type = 50000; s.matches = 0; s.button_count = 0;
-        s.nodes = 0; s.deadline = GetTickCount64() + 40000;
-        EnumWindows(find_control, (LPARAM)&s);
-        if (s.incomplete || s.matches != 1 || s.window != dialog || !IsWindowVisible(dialog) ||
+        if (s.license_buttons != 1 || s.license_button_window != dialog || !IsWindowVisible(dialog) ||
             GetWindow(dialog, GW_OWNER) != s.app) { hr = 23; goto done; }
         if (probe) { hr = 0; goto done; }
         if (setup_canceled()) { hr = 30; goto done; }
@@ -322,6 +469,6 @@ int wmain(int argc, WCHAR **argv)
     FILE *out;
     if (argc != 4) return result;
     out = _wfopen(argv[3], L"w");
-    if (out) { fprintf(out, "result=%d hwnd=%p count=%u major=%u\n", result, (void *)discovered_app, discovered_count, discovered_major); fclose(out); }
+    if (out) { fprintf(out, "result=%d hwnd=%p count=%u major=%u state=%u\n", result, (void *)discovered_app, discovered_count, discovered_major, discovered_state); fclose(out); }
     return result;
 }

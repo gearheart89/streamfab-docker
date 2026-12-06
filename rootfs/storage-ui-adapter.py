@@ -46,6 +46,7 @@ class WineUI:
 
     def invoke(self, action, app='0'):
         self.check()
+        started = time.monotonic()
         self.counter += 1
         report = self.directory / (str(self.counter) + '.txt')
         wine_report = 'Z:' + str(report).replace('/', '\\')
@@ -68,14 +69,16 @@ class WineUI:
             except (OSError, UnicodeError):
                 time.sleep(.2)
                 continue
-            match = re.fullmatch(r'result=(\d+) hwnd=([0-9A-Fa-f]+) count=(\d+) major=(\d+)\s*', text)
+            match = re.fullmatch(r'result=(\d+) hwnd=([0-9A-Fa-f]+) count=(\d+) major=(\d+) state=(\d+)\s*', text)
             if match:
-                return tuple(int(match.group(i), 16 if i == 2 else 10) for i in range(1, 5))
+                result = tuple(int(match.group(i), 16 if i == 2 else 10) for i in range(1, 6))
+                print(f'Storage setup: {action} result={result[0]} elapsed={time.monotonic() - started:.1f}s', flush=True)
+                return result
             time.sleep(.2)
         raise AdapterError('UI driver timed out')
 
     def probe(self, target):
-        result, _, _, _ = self.invoke('probe-' + target, self.app)
+        result, _, _, _, _ = self.invoke('probe-' + target, self.app)
         if result == 0:
             return True
         if result == 20:
@@ -83,9 +86,24 @@ class WineUI:
         raise AdapterError('UI inspection ambiguous: ' + target)
 
     def action(self, target):
-        result, _, _, _ = self.invoke(target, self.app)
+        result, _, _, _, _ = self.invoke(target, self.app)
         if result != 0:
             raise AdapterError('UI action failed: ' + target)
+
+    def try_action(self, target):
+        """Wait for a control without sending a click until it is unique."""
+        result, _, _, _, _ = self.invoke(target, self.app)
+        if result == 20:
+            return False
+        if result != 0:
+            raise AdapterError('UI action failed: ' + target)
+        return True
+
+    def state(self):
+        result, _, _, _, flags = self.invoke('state', self.app)
+        if result != 0 or flags & ~255:
+            raise AdapterError('UI state inspection incomplete or ambiguous')
+        return flags
 
     def wait(self, predicate):
         deadline = time.monotonic() + self.timeout
@@ -118,7 +136,7 @@ class WineUI:
 
     def open_storage(self):
         def app_ready():
-            result, hwnd, count, _ = self.invoke('find-app')
+            result, hwnd, count, _, _ = self.invoke('find-app')
             if result == 0 and count == 1:
                 self.app = str(hwnd)
                 return True
@@ -126,40 +144,48 @@ class WineUI:
                 return False
             raise AdapterError('StreamFab main window ambiguous')
         self.wait(app_ready)
-        result, _, _, major = self.invoke('version', self.app)
+        result, _, _, major, _ = self.invoke('version', self.app)
         if result != 0:
             raise AdapterError('could not read the installed StreamFab version')
         self.installed_major = major
         if major != 7:
             raise AdapterError('installed StreamFab major version has not been tested')
-        deadline = time.monotonic() + self.timeout
+        overall_deadline = time.monotonic() + 600
+        deadline = min(overall_deadline, time.monotonic() + self.timeout)
         while time.monotonic() < deadline:
             self.check()
-            if self.probe('trial'):
+            flags = self.state()
+            # First-run prompts take priority even if a main window is visible.
+            if flags & 1:
                 self.action('trial')
                 self.wait(lambda: not self.probe('trial'))
+                deadline = min(overall_deadline, time.monotonic() + self.timeout)
                 continue
-            if self.probe('license'):
+            if flags & 2:
                 self.action('license')
                 self.wait(lambda: not self.probe('license'))
+                deadline = min(overall_deadline, time.monotonic() + self.timeout)
                 continue
-            if self.probe('news'):
-                self.action('news')
-                self.wait(lambda: not self.probe('news'))
-                continue
-            if self.probe('temp'):
-                return True
-            if self.probe('storage'):
-                self.action('storage')
-                return self.wait(lambda: self.probe('temp'))
-            if self.probe('settings'):
-                self.action('settings')
-                self.wait(lambda: self.probe('storage'))
-                continue
-            if self.probe('account'):
-                self.action('account')
-                self.wait(lambda: self.probe('settings'))
-                continue
+            if flags & 128:  # Main window is visible and enabled.
+                if flags & 4:
+                    self.action('news')
+                    self.wait(lambda: not self.probe('news'))
+                    deadline = min(overall_deadline, time.monotonic() + self.timeout)
+                    continue
+                if flags & 8:
+                    return True
+                if flags & 16:
+                    self.action('storage')
+                    return self.wait(lambda: self.probe('temp'))
+                if flags & 32:
+                    self.action('settings')
+                    self.wait(lambda: self.try_action('storage'))
+                    return self.wait(lambda: self.probe('temp'))
+                if flags & 64:
+                    self.action('account')
+                    self.wait(lambda: self.try_action('settings'))
+                    self.wait(lambda: self.try_action('storage'))
+                    return self.wait(lambda: self.probe('temp'))
             time.sleep(1)
         raise AdapterError('StreamFab setup screens did not become ready')
 

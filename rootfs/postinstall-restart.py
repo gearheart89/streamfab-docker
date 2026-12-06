@@ -183,7 +183,10 @@ def pending_notice(parent, delay=600, folder_failure=False, installed_major=None
         window.configure(stack_mode=X.Above)
         xdisplay.flush()
         root.after(1000, raise_notice)
-    print('Post-install automatic restart is still pending after 10 minutes.', flush=True)
+    if folder_failure:
+        print('Automatic folder setup could not be verified; manual folder setup is required.', flush=True)
+    else:
+        print('Post-install automatic restart is still pending after 10 minutes.', flush=True)
     raise_notice()
     root.mainloop()
     xdisplay.close()
@@ -201,9 +204,9 @@ def read_installed_major_after_start(prefix, parent, delay=45):
                 adapter = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(adapter)
                 ui = adapter.WineUI(prefix, lambda: os.getppid() != parent)
-                result, hwnd, count, _ = ui.invoke('find-app')
+                result, hwnd, count, _, _ = ui.invoke('find-app')
                 if result == 0 and count == 1:
-                    result, _, _, major = ui.invoke('version', str(hwnd))
+                    result, _, _, major, _ = ui.invoke('version', str(hwnd))
                     return major if result == 0 else None
             except Exception:
                 # Version is optional for the warning; never suppress the
