@@ -18,8 +18,8 @@ def notify():
     frame.pack(fill='both', expand=True)
     tk.Label(frame, text='Memory optimization unavailable', bg='#fff7df',
              font=('Arial', 11, 'bold')).pack(anchor='w')
-    tk.Label(frame, text='StreamFab may use Wine’s normal loader for new processes.\n'
-             'Memory use may be higher. Check the cache or updated version,\n'
+    tk.Label(frame, text='StreamFab may use Wine’s normal loader for new processes. '
+             'Memory use may be higher. Check the cache or updated version, '
              'then restart the container to try again.',
              bg='#fff7df', justify='left', wraplength=380).pack(anchor='w', pady=(6, 10))
     tk.Button(frame, text='Dismiss', command=root.destroy).pack(anchor='e')
