@@ -1,7 +1,7 @@
 import importlib.util
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 path = Path(__file__).resolve().parents[1] / 'rootfs/storage-ui-adapter.py'
 spec = importlib.util.spec_from_file_location('storage_adapter', path)
@@ -29,6 +29,86 @@ class AdapterTests(unittest.TestCase):
     def test_failed_input_request_fails_closed(self):
         self.ui.invoke.return_value = (30, 0, 0, 0, 0)
         with self.assertRaises(module.AdapterError): self.ui.action('save')
+
+    def test_cached_request_uses_atomic_request_and_matching_response(self):
+        self.ui.check = Mock()
+        self.ui.counter = 0
+        self.ui.directory = MagicMock()
+        response = self.ui.directory / 'response-1'
+        response.read_text.return_value = 'result=0 rebuilt=1 nodes=99\n'
+        with patch.object(module.os, 'replace') as replace:
+            self.assertEqual(self.ui.invoke_cached('probe-temp'), (0, 0, 0, 0, 0))
+        (self.ui.directory / 'request.tmp').write_text.assert_called_once_with(
+            '1 probe-temp\n', encoding='ascii')
+        replace.assert_called_once_with(self.ui.directory / 'request.tmp', self.ui.directory / 'request')
+
+    def test_cached_timeout_never_retries_an_uncertain_action(self):
+        self.ui.check = Mock()
+        self.ui.counter = 0
+        self.ui.directory = MagicMock()
+        (self.ui.directory / 'response-1').read_text.side_effect = OSError()
+        with patch.object(module.os, 'replace') as replace, \
+             patch.object(module.time, 'monotonic', side_effect=[0, 0, 66]), \
+             patch.object(module.time, 'sleep'):
+            with self.assertRaisesRegex(module.AdapterError, 'outcome unknown'):
+                self.ui.invoke_cached('temp')
+        self.assertEqual(replace.call_count, 1)
+
+    def test_cached_bad_response_fails_closed(self):
+        self.ui.check = Mock()
+        self.ui.counter = 0
+        self.ui.directory = MagicMock()
+        (self.ui.directory / 'response-1').read_text.return_value = 'partial'
+        with patch.object(module.os, 'replace'), self.assertRaisesRegex(module.AdapterError, 'invalid cached UI response'):
+            self.ui.invoke_cached('temp')
+
+    def test_cached_diagnostic_response_is_accepted(self):
+        self.ui.check = Mock()
+        self.ui.counter = 0
+        self.ui.directory = MagicMock()
+        (self.ui.directory / 'response-1').read_text.return_value = (
+            'result=50 rebuilt=1 nodes=101 reason=8\n')
+        with patch.object(module.os, 'replace'):
+            self.assertEqual(self.ui.invoke_cached('probe-temp')[0], 50)
+
+    def test_closing_a_starting_session_signals_worker(self):
+        self.ui.session_launched = True
+        self.ui.session_started = False
+        self.ui.session_unavailable = False
+        self.ui.directory = MagicMock()
+        self.ui.close()
+        (self.ui.directory / 'quit').touch.assert_called_once_with(exist_ok=True)
+
+    def test_cached_validation_failure_uses_fresh_search(self):
+        self.ui.check = Mock()
+        self.ui.start_session = Mock(return_value=True)
+        self.ui.invoke_cached = Mock(return_value=(50, 0, 0, 0, 0))
+        self.ui.invoke_fresh = Mock(return_value=(0, 0, 0, 0, 0))
+        self.ui.close = Mock()
+        self.ui.invoke = module.WineUI.invoke.__get__(self.ui)
+        self.assertEqual(self.ui.invoke('temp', '123')[0], 0)
+        self.ui.invoke_fresh.assert_called_once_with('temp', '123')
+        self.ui.close.assert_called_once_with()
+        self.assertTrue(self.ui.session_unavailable)
+
+    def test_cached_timeout_does_not_fall_back_and_double_click(self):
+        self.ui.check = Mock()
+        self.ui.start_session = Mock(return_value=True)
+        self.ui.invoke_cached = Mock(side_effect=module.AdapterError('outcome unknown'))
+        self.ui.invoke_fresh = Mock()
+        self.ui.invoke = module.WineUI.invoke.__get__(self.ui)
+        with self.assertRaises(module.AdapterError):
+            self.ui.invoke('temp', '123')
+        self.ui.invoke_fresh.assert_not_called()
+
+    def test_save_never_uses_the_cached_session(self):
+        self.ui.check = Mock()
+        self.ui.start_session = Mock()
+        self.ui.invoke_fresh = Mock(return_value=(0, 0, 0, 0, 0))
+        self.ui.invoke = module.WineUI.invoke.__get__(self.ui)
+        self.assertEqual(self.ui.invoke('save', '123')[0], 0)
+        self.ui.start_session.assert_not_called()
+        self.ui.invoke_fresh.assert_called_once_with('save', '123')
 
     def test_try_action_retries_only_when_control_absent(self):
         self.ui.invoke.return_value = (20, 0, 0, 0, 0)

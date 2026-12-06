@@ -99,6 +99,11 @@ def main():
                                        installed_major=getattr(ui, 'installed_major', None))
         return 1
     finally:
+        if ui is not None:
+            try:
+                ui.close()
+            except OSError:
+                print('Could not stop cached UI session.', file=sys.stderr, flush=True)
         if notice is not None and notice.poll() is None:
             stopping_notice.set()
             notice.terminate()

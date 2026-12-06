@@ -40,12 +40,105 @@ class WineUI:
         self.installed_major = None
         self.driver = '/opt/streamfab/StreamFabStorageUI.exe'
         self.desktop = None
+        self.session_started = False
+        self.session_unavailable = False
+        self.session_launched = False
+
+    def close(self):
+        # The Wine worker may outlive its launcher. Signal it explicitly.
+        if self.session_launched:
+            (self.directory / 'quit').touch(exist_ok=True)
+
+    def start_session(self):
+        if self.session_unavailable:
+            return False
+        if self.session_started:
+            return True
+        self.check()
+        if self.desktop is None:
+            self.desktop = subprocess.check_output(['/usr/local/bin/streamfab-desktop-size'],
+                                                   text=True, timeout=10).strip()
+            if not re.fullmatch(r'\d{3,5}x\d{3,5}', self.desktop):
+                raise AdapterError('desktop dimensions unavailable')
+        wine_dir = 'Z:' + str(self.directory).replace('/', '\\')
+        self.session_launched = True
+        try:
+            subprocess.run(['wine', 'explorer', '/desktop=StreamFab,' + self.desktop,
+                            'Z:\\opt\\streamfab\\StreamFabStorageUI.exe', 'session',
+                            str(self.app), wine_dir], timeout=15, check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired):
+            self.session_unavailable = True
+            self.close()
+            return False
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            self.check()
+            if (self.directory / 'ready').is_file():
+                self.session_started = True
+                return True
+            time.sleep(.1)
+        # No request was sent, so the legacy path is safe. A late worker sees
+        # quit and exits without receiving any input request.
+        self.session_unavailable = True
+        self.close()
+        print('Storage setup: cached session unavailable; using fresh searches', flush=True)
+        return False
+
+    def invoke_cached(self, action):
+        self.check()
+        started = time.monotonic()
+        self.counter += 1
+        request_id = self.counter
+        temporary = self.directory / 'request.tmp'
+        request = self.directory / 'request'
+        response = self.directory / ('response-' + str(request_id))
+        try:
+            temporary.write_text(f'{request_id} {action}\n', encoding='ascii')
+            os.replace(temporary, request)
+        except OSError as exc:
+            raise AdapterError('could not submit cached UI request') from exc
+        deadline = time.monotonic() + 65
+        while time.monotonic() < deadline:
+            self.check()
+            try:
+                text = response.read_text(encoding='ascii')
+            except (OSError, UnicodeError):
+                time.sleep(.1)
+                continue
+            match = re.fullmatch(r'result=(\d+) rebuilt=(\d+) nodes=(\d+)'
+                                 r'(?: reason=(\d+))?\s*', text)
+            if match:
+                result, rebuilt, nodes = map(int, match.groups()[:3])
+                detail = f' reason={match.group(4)}' if match.group(4) is not None else ''
+                print(f'Storage setup: {action} result={result} cache_rebuilt={rebuilt} nodes={nodes}{detail} elapsed={time.monotonic() - started:.1f}s', flush=True)
+                return result, 0, 0, 0, 0
+            raise AdapterError('invalid cached UI response')
+        # A click may already have been queued. Never retry an unacknowledged
+        # request through another process.
+        raise AdapterError('cached UI request timed out; action outcome unknown')
 
     def check(self):
         if self.cancelled():
             raise AdapterError('setup canceled')
 
     def invoke(self, action, app='0'):
+        self.check()
+        if (action in ('probe-temp', 'temp', 'output') and
+                self.app is not None and self.start_session()):
+            result = self.invoke_cached(action)
+            if result[0] not in (6, 50):
+                return result
+            # Both results are explicit acknowledgements that no input was
+            # sent. Stop this session so unsupported guards do not repeatedly
+            # add a full scan before the fresh-search fallback.
+            self.session_unavailable = True
+            self.close()
+            self.session_started = False
+            print('Storage setup: cached control could not be verified; using fresh search', flush=True)
+        return self.invoke_fresh(action, app)
+
+    def invoke_fresh(self, action, app='0'):
         self.check()
         started = time.monotonic()
         self.counter += 1

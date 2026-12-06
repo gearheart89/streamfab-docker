@@ -73,7 +73,9 @@ class FlowTests(unittest.TestCase):
         settings = FakeSettings()
         ui = FakeUI(settings)
         ui.clean = False
-        with self.assertRaises(flow.SetupError): flow.run(ui, settings, first_install=True)
+        steps = []
+        with self.assertRaises(flow.SetupError): flow.run(ui, settings, first_install=True, progress=steps.append)
+        self.assertEqual(steps, [1, 2, 6])
         self.assertEqual(ui.actions, [])
 
     def test_failed_folder_save_cannot_report_success(self):

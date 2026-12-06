@@ -367,6 +367,268 @@ static BOOL CALLBACK find_news(HWND window, LPARAM param)
     return TRUE;
 }
 
+/* Storage-page session: retain only references discovered by one bounded,
+ * unique full-page walk. Save is deliberately excluded: it is transient and
+ * outside the folder section, and remains on the fresh-search path. */
+typedef struct {
+    HWND app;
+    DWORD pid;
+    IUIAutomation *uia;
+    IUIAutomationCondition *all;
+    IUIAutomationElement *fields[3];
+    IUIAutomationElement *buttons[128];
+    IUIAutomationElement *stack[25], *chains[2][25], *section;
+    unsigned chain_len[2];
+    unsigned count[3], button_count, nodes;
+    ULONGLONG deadline;
+    BOOL incomplete, capture_chains;
+} StorageCache;
+
+static const WCHAR *cache_labels[] = {
+    L"Temp Directory", L"Download Directory",
+    L"Open the folder automatically after the download finished"
+};
+static const CONTROLTYPEID cache_types[] = {50004, 50004, 50002};
+static unsigned cache_reason;
+
+static int cache_miss(unsigned reason)
+{
+    cache_reason = reason;
+    return 50;
+}
+
+static void cache_clear(StorageCache *c)
+{
+    unsigned i, j;
+    if (c->section) IUIAutomationElement_Release(c->section);
+    c->section = NULL;
+    for (i = 0; i < 2; ++i) {
+        for (j = 0; j < c->chain_len[i]; ++j) IUIAutomationElement_Release(c->chains[i][j]);
+        c->chain_len[i] = 0;
+    }
+    for (i = 0; i < 3; ++i) {
+        if (c->fields[i]) IUIAutomationElement_Release(c->fields[i]);
+        c->fields[i] = NULL; c->count[i] = 0;
+    }
+    for (i = 0; i < c->button_count; ++i)
+        IUIAutomationElement_Release(c->buttons[i]);
+    c->button_count = c->nodes = 0;
+    c->incomplete = FALSE;
+}
+
+static void cache_walk(StorageCache *c, IUIAutomationElement *element, unsigned depth)
+{
+    CONTROLTYPEID type = 0;
+    IUIAutomationElementArray *children = NULL;
+    BSTR name = NULL;
+    int n = 0, j;
+    unsigned i;
+    if (c->incomplete) return;
+    if (depth > 24 || c->nodes >= 1024 || GetTickCount64() >= c->deadline) {
+        c->incomplete = TRUE; return;
+    }
+    ++c->nodes;
+    c->stack[depth] = element;
+    if (FAILED(IUIAutomationElement_get_CurrentControlType(element, &type))) {
+        c->incomplete = TRUE; return;
+    }
+    if (type == 50000 && !c->capture_chains) {
+        if (c->button_count >= 128) { c->incomplete = TRUE; return; }
+        IUIAutomationElement_AddRef(element);
+        c->buttons[c->button_count++] = element;
+    }
+    if (type == 50004 || type == 50002) {
+        if (FAILED(IUIAutomationElement_get_CurrentName(element, &name))) {
+            c->incomplete = TRUE; return;
+        }
+        for (i = 0; i < 3; ++i) if (type == cache_types[i] && name && !_wcsicmp(name, cache_labels[i])) {
+            if (++c->count[i] == 1) {
+                IUIAutomationElement_AddRef(element);
+                c->fields[i] = element;
+                if (c->capture_chains && i < 2) {
+                    unsigned k;
+                    c->chain_len[i] = depth + 1;
+                    for (k = 0; k <= depth; ++k) {
+                        c->chains[i][k] = c->stack[k];
+                        IUIAutomationElement_AddRef(c->stack[k]);
+                    }
+                }
+            }
+        }
+        SysFreeString(name);
+    }
+    if (FAILED(IUIAutomationElement_FindAll(element, TreeScope_Children, c->all, &children))) {
+        c->incomplete = TRUE; return;
+    }
+    if (!children) return;
+    if (FAILED(IUIAutomationElementArray_get_Length(children, &n))) c->incomplete = TRUE;
+    for (j = 0; j < n && !c->incomplete; ++j) {
+        IUIAutomationElement *child = NULL;
+        if (FAILED(IUIAutomationElementArray_GetElement(children, j, &child)) || !child) {
+            c->incomplete = TRUE; break;
+        }
+        cache_walk(c, child, depth + 1);
+        IUIAutomationElement_Release(child);
+    }
+    IUIAutomationElementArray_Release(children);
+}
+
+static int cache_rebuild(StorageCache *c)
+{
+    IUIAutomationElement *root = NULL;
+    HRESULT hr;
+    unsigned i, shared = 0;
+    cache_clear(c);
+    if (!IsWindow(c->app) || !IsWindowVisible(c->app)) return 3;
+    if (!IsWindowEnabled(c->app)) return 20;
+    hr = IUIAutomation_ElementFromHandle(c->uia, c->app, &root);
+    if (FAILED(hr) || !root) return 6;
+    c->deadline = GetTickCount64() + 40000;
+    c->capture_chains = TRUE;
+    cache_walk(c, root, 0);
+    c->capture_chains = FALSE;
+    IUIAutomationElement_Release(root);
+    if (c->incomplete) return 6;
+    for (i = 0; i < 3; ++i) if (c->count[i] > 1) return 21;
+    if (c->count[0] == 1 && c->count[1] == 1) {
+        for (i = 0; i < c->chain_len[0] && i < c->chain_len[1]; ++i) {
+            if (c->chains[0][i] != c->chains[1][i]) break;
+            shared = i + 1;
+        }
+        if (shared) {
+            c->section = c->chains[0][shared - 1];
+            IUIAutomationElement_AddRef(c->section);
+        }
+    }
+    return 0;
+}
+
+/* Return 50 only before any input if a retained reference needs a rebuild. */
+static int cache_action(StorageCache *c, const WCHAR *command)
+{
+    StorageCache scoped = {0};
+    BOOL probe = FALSE;
+    unsigned index, i, adjacent = 0;
+    CONTROLTYPEID type = 0;
+    BSTR name = NULL;
+    RECT field, refreshed, target = {0}, bounds;
+    DWORD pid = 0, hit_pid = 0;
+    POINT point;
+    HWND hit;
+    cache_reason = 0;
+    if (!wcsncmp(command, L"probe-", 6)) { probe = TRUE; command += 6; }
+    if (!wcscmp(command, L"temp")) index = 0;
+    else if (!wcscmp(command, L"output")) index = 1;
+    else if (!wcscmp(command, L"disable-folder")) return cache_miss(12);
+    else return 2;
+    GetWindowThreadProcessId(c->app, &pid);
+    if (!pid || pid != c->pid || !IsWindowVisible(c->app) || !IsWindowEnabled(c->app)) return cache_miss(1);
+    if (c->count[index] == 0 || !c->fields[index]) return cache_miss(2);
+    if (c->count[index] != 1) return 21;
+    if (FAILED(IUIAutomationElement_get_CurrentControlType(c->fields[index], &type)) ||
+        type != cache_types[index] ||
+        FAILED(IUIAutomationElement_get_CurrentName(c->fields[index], &name))) {
+        SysFreeString(name); return cache_miss(3);
+    }
+    if (!name || _wcsicmp(name, cache_labels[index])) { SysFreeString(name); return cache_miss(3); }
+    SysFreeString(name);
+    if (FAILED(IUIAutomationElement_get_CurrentBoundingRectangle(c->fields[index], &field)) ||
+        field.right <= field.left || field.bottom <= field.top) return cache_miss(4);
+    if (!c->section) return cache_miss(13);
+    /* Wine does not implement ElementFromPoint or CompareElements. Before a
+     * click, rewalk the retained, bounded folder section and independently
+     * identify both fields and the unique adjacent picker button. */
+    scoped.app = c->app; scoped.pid = c->pid; scoped.uia = c->uia; scoped.all = c->all;
+    scoped.deadline = GetTickCount64() + 40000;
+    cache_walk(&scoped, c->section, 0);
+    if (scoped.incomplete || scoped.count[0] != 1 || scoped.count[1] != 1 ||
+        FAILED(IUIAutomationElement_get_CurrentBoundingRectangle(scoped.fields[index], &refreshed)) ||
+        !EqualRect(&field, &refreshed)) {
+        cache_clear(&scoped); return cache_miss(14);
+    }
+    for (i = 0; i < scoped.button_count; ++i) {
+        RECT candidate;
+        if (FAILED(IUIAutomationElement_get_CurrentBoundingRectangle(scoped.buttons[i], &candidate))) {
+            cache_clear(&scoped); return cache_miss(5);
+        }
+        if (abs(candidate.left - field.right) <= 3 && abs(candidate.top - field.top) <= 3 &&
+            abs(candidate.bottom - field.bottom) <= 3 && candidate.right > candidate.left) {
+            target = candidate; ++adjacent;
+        }
+    }
+    cache_clear(&scoped);
+    if (adjacent != 1) return cache_miss(6);
+    if (!GetWindowRect(c->app, &bounds)) return cache_miss(7);
+    point.x = (target.left + target.right) / 2;
+    point.y = (target.top + target.bottom) / 2;
+    if (!PtInRect(&bounds, point)) return cache_miss(7);
+    hit = WindowFromPoint(point);
+    if (hit) GetWindowThreadProcessId(hit, &hit_pid);
+    if (!hit || hit_pid != pid || GetAncestor(hit, GA_ROOT) != c->app || !IsWindowEnabled(hit)) return cache_miss(9);
+    if (FAILED(IUIAutomationElement_get_CurrentBoundingRectangle(c->fields[index], &refreshed)) ||
+        !EqualRect(&field, &refreshed)) return cache_miss(15);
+    if (probe) return 0;
+    if (!ScreenToClient(hit, &point)) return cache_miss(11);
+    if (setup_canceled()) return 30;
+    if (!PostMessageW(hit, WM_MOUSEMOVE, 0, MAKELPARAM(point.x, point.y)) ||
+        !PostMessageW(hit, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(point.x, point.y)) ||
+        !PostMessageW(hit, WM_LBUTTONUP, 0, MAKELPARAM(point.x, point.y))) return 9;
+    return 0;
+}
+
+static int storage_session(HWND app, const WCHAR *dir)
+{
+    StorageCache c = {0}; WCHAR req[32768], quit[32768], ready[32768], response[32768], temporary[32768];
+    unsigned id = 0, last = 0; WCHAR command[64]; FILE *f; HRESULT hr;
+    if (_snwprintf(req, 32768, L"%ls\\request", dir) < 0 ||
+        _snwprintf(quit, 32768, L"%ls\\quit", dir) < 0 ||
+        _snwprintf(ready, 32768, L"%ls\\ready", dir) < 0) return 2;
+    c.app = app; GetWindowThreadProcessId(app, &c.pid);
+    if (!c.pid || FAILED(CoInitializeEx(NULL, COINIT_MULTITHREADED))) return 4;
+    hr = CoCreateInstance(&CLSID_CUIAutomation, NULL, CLSCTX_INPROC_SERVER, &IID_IUIAutomation, (void **)&c.uia);
+    if (SUCCEEDED(hr)) hr = IUIAutomation_CreateTrueCondition(c.uia, &c.all);
+    if (FAILED(hr) || !c.uia || !c.all) { hr = 5; goto done; }
+    f = _wfopen(ready, L"w");
+    if (!f) { hr = 5; goto done; }
+    fputs("ready\n", f);
+    if (fclose(f)) { hr = 5; goto done; }
+    while (!setup_canceled() && GetFileAttributesW(quit) == INVALID_FILE_ATTRIBUTES) {
+        int result, rebuilt = 0;
+        f = _wfopen(req, L"r");
+        if (!f) { Sleep(100); continue; }
+        id = 0; command[0] = 0;
+        if (fwscanf(f, L"%u %63ls", &id, command) != 2) id = 0;
+        fclose(f);
+        if (!id || id <= last) { Sleep(100); continue; }
+        last = id;
+        result = cache_action(&c, command);
+        if (result == 50) {
+            result = cache_rebuild(&c); rebuilt = 1;
+            if (!result) {
+                result = cache_action(&c, command);
+                if (result == 50) {
+                    unsigned index = wcsstr(command, L"temp") ? 0 :
+                                     (wcsstr(command, L"output") ? 1 : 2);
+                    if (!c.count[index]) result = 20;
+                }
+            }
+        }
+        if (_snwprintf(response, 32768, L"%ls\\response-%u", dir, id) < 0 ||
+            _snwprintf(temporary, 32768, L"%ls\\response-%u.tmp", dir, id) < 0) break;
+        f = _wfopen(temporary, L"w");
+        if (!f) break;
+        fprintf(f, "result=%d rebuilt=%d nodes=%u reason=%u\n", result, rebuilt, c.nodes, cache_reason);
+        if (fclose(f) || !MoveFileExW(temporary, response, MOVEFILE_REPLACE_EXISTING)) break;
+    }
+    hr = 0;
+done:
+    cache_clear(&c);
+    if (c.all) IUIAutomationCondition_Release(c.all);
+    if (c.uia) IUIAutomation_Release(c.uia);
+    CoUninitialize();
+    return (int)hr;
+}
+
 /* The result describes only whether a message was queued. The caller must
  * independently wait for and verify the expected UI or saved-state change. */
 static int run(int argc, WCHAR **argv)
@@ -465,8 +727,11 @@ done:
 
 int wmain(int argc, WCHAR **argv)
 {
-    int result = run(argc, argv);
+    int result;
     FILE *out;
+    if (argc == 4 && !wcscmp(argv[1], L"session"))
+        return storage_session((HWND)(ULONG_PTR)wcstoull(argv[2], NULL, 0), argv[3]);
+    result = run(argc, argv);
     if (argc != 4) return result;
     out = _wfopen(argv[3], L"w");
     if (out) { fprintf(out, "result=%d hwnd=%p count=%u major=%u state=%u\n", result, (void *)discovered_app, discovered_count, discovered_major, discovered_state); fclose(out); }

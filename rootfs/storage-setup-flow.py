@@ -42,10 +42,11 @@ def run(ui, settings, *, first_install, output='D:/Downloads', temp='E:/StreamFa
         raise SetupError('destination unavailable')
     check_cancel()
     step(2)
-    if not ui.open_storage() or not ui.page_is_clean():
-        raise SetupError('settings unavailable or contain pending changes')
-
+    if not ui.open_storage():
+        raise SetupError('settings unavailable')
     step(6)
+    if not ui.page_is_clean():
+        raise SetupError('settings contain pending changes')
     before = settings.read()
     if before is None:
         raise SetupError('saved settings unavailable')
