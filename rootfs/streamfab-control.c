@@ -809,6 +809,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR line, int sho
     if (arguments) LocalFree(arguments);
     if (GetEnvironmentVariableW(L"STREAMFAB_MAXIMIZE", option, ARRAYSIZE(option))) maximize_new = same_name(option, L"1");
     if (GetEnvironmentVariableW(L"STREAMFAB_EMBED_TRAY", option, ARRAYSIZE(option))) embed_tray = same_name(option, L"1");
+    /* During first-install automation, do not move the main window just to
+     * start tray monitoring: controls are being identified and clicked. */
+    if (watch_only) maximize_new = FALSE;
     existing = FindWindowW(CONTROL_CLASS, NULL);
     if (quit) { if (existing) PostMessageW(existing, WM_CLOSE, 0, 0); return 0; }
     if (existing) { if (!watch_only) PostMessageW(existing, CONTROL_MESSAGE, command, command_data); return 0; }
