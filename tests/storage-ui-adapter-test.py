@@ -71,6 +71,7 @@ class AdapterTests(unittest.TestCase):
         self.ui.invoke.side_effect = [(0, 123, 1, 0, 0), (0, 0, 0, 7, 0)]
         self.ui.wait = lambda predicate: predicate()
         self.ui.state = Mock(return_value=128 | 64)
+        self.ui.progress = Mock()
         self.ui.dismiss_optional_news = Mock(return_value=True)
         self.ui.action = Mock()
         self.ui.try_action = Mock(return_value=True)
@@ -78,6 +79,7 @@ class AdapterTests(unittest.TestCase):
         self.assertTrue(self.ui.open_storage())
         self.ui.dismiss_optional_news.assert_called_once_with()
         self.ui.action.assert_called_once_with('account')
+        self.assertEqual([call.args[0] for call in self.ui.progress.call_args_list], [3, 4, 5])
 
     def test_navigation_deadline_restarts_after_verified_progress(self):
         self.ui.timeout = 90

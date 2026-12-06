@@ -65,13 +65,15 @@ def main():
         threading.Thread(target=watch_notice, daemon=True).start()
         adapter = load('storage_adapter', 'storage-ui-adapter.py')
         flow = load('storage_flow', 'storage-setup-flow.py')
-        ui = adapter.WineUI(prefix, lambda: canceled.is_set() or os.getppid() != parent)
+        ui = adapter.WineUI(prefix, lambda: canceled.is_set() or os.getppid() != parent,
+                            progress=progress)
         settings = adapter.SavedSettings(prefix)
         flow.run(ui, settings, first_install=True,
                  cancelled=lambda: canceled.is_set() or os.getppid() != parent,
                  progress=progress)
         if canceled.is_set() or os.getppid() != parent:
             raise RuntimeError('setup canceled')
+        progress(13)
         temporary = session / 'complete.tmp'
         temporary.write_text('verified\n', encoding='ascii')
         (prefix / '.streamfab-compat/storage-setup-pending').unlink(missing_ok=True)

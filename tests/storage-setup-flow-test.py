@@ -52,7 +52,7 @@ class FlowTests(unittest.TestCase):
         ui = FakeUI(settings)
         steps = []
         self.assertTrue(flow.run(ui, settings, first_install=True, progress=steps.append))
-        self.assertEqual(steps, list(range(1, 9)))
+        self.assertEqual(steps, [1, 2, 6, 7, 8, 9, 10, 11, 12])
         self.assertEqual(ui.actions, ['DVDFabTmpDir', 'DRMDownloaderOutputPath', 'save', 'disable', 'save'])
         self.assertEqual(settings.saved['OpenFolderAfterFinish'], 'false')
 

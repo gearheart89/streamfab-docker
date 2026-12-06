@@ -29,10 +29,11 @@ class SavedSettings:
 
 class WineUI:
     """Actions return only after the next observable state, or fail closed."""
-    def __init__(self, prefix, cancelled, timeout=90):
+    def __init__(self, prefix, cancelled, timeout=90, progress=None):
         self.prefix = Path(prefix)
         self.cancelled = cancelled
         self.timeout = timeout
+        self.progress = progress
         self.directory = Path(tempfile.mkdtemp(prefix='streamfab-ui-', dir='/tmp'))
         self.counter = 0
         self.app = None
@@ -135,6 +136,11 @@ class WineUI:
                    for path in ('/output/Downloads', '/temp/StreamFab'))
 
     def open_storage(self):
+        def step(number):
+            callback = getattr(self, 'progress', None)
+            if callback is not None:
+                callback(number)
+
         def app_ready():
             result, hwnd, count, _, _ = self.invoke('find-app')
             if result == 0 and count == 1:
@@ -168,6 +174,7 @@ class WineUI:
                 continue
             if flags & 128:  # Main window is visible and enabled.
                 if flags & 4:
+                    step(3)
                     self.action('news')
                     self.wait(lambda: not self.probe('news'))
                     deadline = min(overall_deadline, time.monotonic() + self.timeout)
@@ -175,13 +182,17 @@ class WineUI:
                 if flags & 8:
                     return True
                 if flags & 16:
+                    step(5)
                     self.action('storage')
                     return self.wait(lambda: self.probe('temp'))
                 if flags & 32:
+                    step(4)
                     self.action('settings')
+                    step(5)
                     self.wait(lambda: self.try_action('storage'))
                     return self.wait(lambda: self.probe('temp'))
                 if flags & 64:
+                    step(3)
                     self.dismiss_optional_news()
                     if (os.environ.get('STREAMFAB_RECOVERY_CONTROLS', '1') == '1' and
                             os.environ.get('STREAMFAB_VIRTUAL_DESKTOP', '1') == '1'):
@@ -191,8 +202,10 @@ class WineUI:
                                              start_new_session=True)
                         except OSError:
                             print('Storage setup: tray controller could not start', flush=True)
+                    step(4)
                     self.action('account')
                     self.wait(lambda: self.try_action('settings'))
+                    step(5)
                     self.wait(lambda: self.try_action('storage'))
                     return self.wait(lambda: self.probe('temp'))
             time.sleep(1)
