@@ -1,0 +1,191 @@
+"""Fail-closed Wine UI adapter for the first-install storage flow."""
+import configparser
+import os
+import re
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+
+class AdapterError(Exception):
+    pass
+
+
+class SavedSettings:
+    def __init__(self, prefix):
+        self.path = Path(prefix) / 'drive_c/users/app/AppData/Roaming/DVDFab/StreamFab/StreamFab.ini'
+
+    def read(self):
+        parser = configparser.RawConfigParser(interpolation=None, strict=True)
+        try:
+            with self.path.open(encoding='utf-8-sig') as source:
+                parser.read_file(source)
+            return {key: parser.get('General', key, fallback='') for key in
+                    ('DVDFabTmpDir', 'DRMDownloaderOutputPath', 'OpenFolderAfterFinish')}
+        except (OSError, UnicodeError, configparser.Error):
+            return None
+
+
+class WineUI:
+    """Actions return only after the next observable state, or fail closed."""
+    def __init__(self, prefix, cancelled, timeout=90):
+        self.prefix = Path(prefix)
+        self.cancelled = cancelled
+        self.timeout = timeout
+        self.directory = Path(tempfile.mkdtemp(prefix='streamfab-ui-', dir='/tmp'))
+        self.counter = 0
+        self.app = None
+        self.installed_major = None
+        self.driver = '/opt/streamfab/StreamFabStorageUI.exe'
+        self.desktop = None
+
+    def check(self):
+        if self.cancelled():
+            raise AdapterError('setup canceled')
+
+    def invoke(self, action, app='0'):
+        self.check()
+        self.counter += 1
+        report = self.directory / (str(self.counter) + '.txt')
+        wine_report = 'Z:' + str(report).replace('/', '\\')
+        if self.desktop is None:
+            self.desktop = subprocess.check_output(['/usr/local/bin/streamfab-desktop-size'],
+                                                   text=True, timeout=10).strip()
+            if not re.fullmatch(r'\d{3,5}x\d{3,5}', self.desktop):
+                raise AdapterError('desktop dimensions unavailable')
+        try:
+            subprocess.run(['wine', 'explorer', '/desktop=StreamFab,' + self.desktop,
+                            'Z:\\opt\\streamfab\\StreamFabStorageUI.exe', action, str(app), wine_report],
+                           timeout=15, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise AdapterError('could not launch UI driver') from exc
+        deadline = time.monotonic() + 65
+        while time.monotonic() < deadline:
+            self.check()
+            try:
+                text = report.read_text(encoding='ascii')
+            except (OSError, UnicodeError):
+                time.sleep(.2)
+                continue
+            match = re.fullmatch(r'result=(\d+) hwnd=([0-9A-Fa-f]+) count=(\d+) major=(\d+)\s*', text)
+            if match:
+                return tuple(int(match.group(i), 16 if i == 2 else 10) for i in range(1, 5))
+            time.sleep(.2)
+        raise AdapterError('UI driver timed out')
+
+    def probe(self, target):
+        result, _, _, _ = self.invoke('probe-' + target, self.app)
+        if result == 0:
+            return True
+        if result == 20:
+            return False
+        raise AdapterError('UI inspection ambiguous: ' + target)
+
+    def action(self, target):
+        result, _, _, _ = self.invoke(target, self.app)
+        if result != 0:
+            raise AdapterError('UI action failed: ' + target)
+
+    def wait(self, predicate):
+        deadline = time.monotonic() + self.timeout
+        while time.monotonic() < deadline:
+            self.check()
+            if predicate():
+                return True
+            time.sleep(1)
+        raise AdapterError('expected UI state timed out')
+
+    def wait_for_saved(self, settings, predicate):
+        deadline = time.monotonic() + self.timeout
+        while time.monotonic() < deadline:
+            self.check()
+            values = settings.read()
+            if values is not None and predicate(values):
+                return values
+            time.sleep(1)
+        raise AdapterError('saved settings did not reach the expected state')
+
+    def prepare_destinations(self, output, temp):
+        if output != 'D:/Downloads' or temp != 'E:/StreamFab':
+            return False  # The current driver intentionally supports only these tested paths.
+        for drive, target in (('d:', '/output'), ('e:', '/temp')):
+            link = self.prefix / 'dosdevices' / drive
+            if not link.is_symlink() or os.readlink(link) != target:
+                return False
+        return all(Path(path).is_dir() and os.access(path, os.W_OK)
+                   for path in ('/output/Downloads', '/temp/StreamFab'))
+
+    def open_storage(self):
+        def app_ready():
+            result, hwnd, count, _ = self.invoke('find-app')
+            if result == 0 and count == 1:
+                self.app = str(hwnd)
+                return True
+            if result == 24 and count == 0:
+                return False
+            raise AdapterError('StreamFab main window ambiguous')
+        self.wait(app_ready)
+        result, _, _, major = self.invoke('version', self.app)
+        if result != 0:
+            raise AdapterError('could not read the installed StreamFab version')
+        self.installed_major = major
+        if major != 7:
+            raise AdapterError('installed StreamFab major version has not been tested')
+        deadline = time.monotonic() + self.timeout
+        while time.monotonic() < deadline:
+            self.check()
+            if self.probe('trial'):
+                self.action('trial')
+                self.wait(lambda: not self.probe('trial'))
+                continue
+            if self.probe('license'):
+                self.action('license')
+                self.wait(lambda: not self.probe('license'))
+                continue
+            if self.probe('news'):
+                self.action('news')
+                self.wait(lambda: not self.probe('news'))
+                continue
+            if self.probe('temp'):
+                return True
+            if self.probe('storage'):
+                self.action('storage')
+                return self.wait(lambda: self.probe('temp'))
+            if self.probe('settings'):
+                self.action('settings')
+                self.wait(lambda: self.probe('storage'))
+                continue
+            if self.probe('account'):
+                self.action('account')
+                self.wait(lambda: self.probe('settings'))
+                continue
+            time.sleep(1)
+        raise AdapterError('StreamFab setup screens did not become ready')
+
+    def page_is_clean(self):
+        return not self.probe('save')
+
+    def select_directory(self, key, value):
+        targets = {'DVDFabTmpDir': ('temp', 'select-temp', 'E:/StreamFab'),
+                   'DRMDownloaderOutputPath': ('output', 'select-output', 'D:/Downloads')}
+        if key not in targets or value != targets[key][2] or self.probe('picker'):
+            return False
+        button, choose, _ = targets[key]
+        self.action(button)
+        self.wait(lambda: self.probe('picker'))
+        self.action(choose)
+        self.wait(lambda: not self.probe('picker'))
+        return self.wait(lambda: self.probe('save'))
+
+    def save_changes(self):
+        if not self.probe('save'):
+            return False
+        self.action('save')
+        return self.wait(lambda: not self.probe('save'))
+
+    def disable_folder_opening(self):
+        if not self.probe('disable-folder'):
+            return False
+        self.action('disable-folder')
+        return self.wait(lambda: self.probe('save'))

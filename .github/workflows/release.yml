@@ -60,14 +60,20 @@ jobs:
       - name: Check packaged helpers
         if: ${{ !inputs.maximize_only }}
         run: |
-          docker run --rm --entrypoint /bin/sh streamfab:ci -c 'set -e; test -x /usr/local/bin/streamfab-init; test -x /opt/streamfab/nested-compositor; test -f /opt/streamfab/WineOrderBridge.exe; test -f /opt/streamfab/cef-memory/map.so; test -x /usr/local/bin/streamfab-fetch-installer; ldd /opt/streamfab/nested-compositor > /tmp/ldd; ! grep -q "not found" /tmp/ldd'
+          docker run --rm --entrypoint /bin/sh streamfab:ci -c 'set -e; test -x /usr/local/bin/streamfab-init; test -x /opt/streamfab/nested-compositor; test -f /opt/streamfab/WineOrderBridge.exe; test -f /opt/streamfab/cef-memory/map.so; test -x /usr/local/bin/streamfab-fetch-installer; test -f /opt/streamfab/StreamFabStorageUI.exe; test -f /opt/streamfab/storage-setup-firstboot.py; test -f /opt/streamfab/storage-ui-adapter.py; test -f /opt/streamfab/storage-setup-notice.py; test -f /opt/streamfab/storage-setup-flow.py; test -f /opt/streamfab/storage-setup-verify.py; ldd /opt/streamfab/nested-compositor > /tmp/ldd; ! grep -q "not found" /tmp/ldd'
       - name: Test installer and updater switching
         if: ${{ !inputs.maximize_only }}
         run: |
           sh tests/first-start.sh
           python3 tests/postinstall-restart.py
+          python3 tests/storage-setup-flow-test.py
+          python3 tests/storage-setup-verify-test.py
+          python3 tests/storage-restart-gate-test.py
+          python3 tests/storage-ui-adapter-test.py
           cc -std=c11 -Wall -Wextra -Werror tests/recovery-policy.c -o /tmp/recovery-policy-test
           /tmp/recovery-policy-test
+          cc -std=c11 -Wall -Wextra -Werror tests/promotion-policy.c -o /tmp/promotion-policy-test
+          /tmp/promotion-policy-test
           sh -n rootfs/startapp.sh rootfs/desktop-size.sh rootfs/cef-memory/launch.sh
           test -s unraid/ICON-ATTRIBUTION.md
           grep -q 'CC BY-SA 4.0' README.md

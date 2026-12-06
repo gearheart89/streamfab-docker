@@ -50,6 +50,22 @@ static int main_score;
 static BOOL window_rect(HWND window, RECT *r);
 static HWND pending_restore;
 static BOOL pending_center;
+static void start_promotion_guard(void)
+{
+    const WCHAR *executable = L"Z:\\opt\\streamfab\\StreamFabPromotionGuard.exe";
+    WCHAR command[33024], option[16];
+    STARTUPINFOW startup = {.cb = sizeof(startup)};
+    PROCESS_INFORMATION process;
+    if (GetEnvironmentVariableW(L"STREAMFAB_AUTO_CLOSE_PROMOTIONS", option, ARRAYSIZE(option)) &&
+        !_wcsicmp(option, L"false")) return;
+    if (GetFileAttributesW(executable) == INVALID_FILE_ATTRIBUTES) return;
+    if (_snwprintf(command, ARRAYSIZE(command), L"\"%ls\" \"%ls\"", executable, app_path) < 0) return;
+    if (CreateProcessW(executable, command, NULL, NULL, FALSE, CREATE_NO_WINDOW,
+                       NULL, NULL, &startup, &process)) {
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+    }
+}
 static BOOL panel_alive(void)
 {
     WIN32_FILE_ATTRIBUTE_DATA data;
@@ -494,6 +510,7 @@ static void auto_recover(BOOL layout_changed)
     static DWORD adjusted_pid;
     static RECT adjusted_area;
     static BOOL was_zoomed;
+    static unsigned maximize_fit_attempts;
     Snapshot s = snapshot();
     RECT area = work_area(), r;
     unsigned i;
@@ -520,18 +537,21 @@ static void auto_recover(BOOL layout_changed)
     }
     if (s.main && IsZoomed(s.main) && !pending_restore) {
         GetWindowThreadProcessId(s.main, &pid);
-        /* Do not restore the window merely to make room for the panel: doing
-         * so undoes the user's maximize request and leaves its old size. Fit
-         * the maximized HWND once per maximize/layout change instead. */
+        /* Qt can complete its own maximize after our asynchronous first move.
+         * Retry a bounded number of times if it remains outside the work area;
+         * never continually fight a window that refuses the requested size. */
         if (!was_zoomed || adjusted_maximized != s.main || adjusted_pid != pid ||
             layout_changed || !EqualRect(&adjusted_area, &area)) {
-            if (GetWindowRect(s.main, &r) && !EqualRect(&r, &area))
-                SetWindowPos(s.main, NULL, area.left, area.top,
-                             area.right - area.left, area.bottom - area.top,
-                             SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
             adjusted_maximized = s.main;
             adjusted_pid = pid;
             adjusted_area = area;
+            maximize_fit_attempts = 0;
+        }
+        if (maximize_fit_attempts < 5 && GetWindowRect(s.main, &r) && !EqualRect(&r, &area)) {
+            SetWindowPos(s.main, NULL, area.left, area.top,
+                         area.right - area.left, area.bottom - area.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            ++maximize_fit_attempts;
         }
         was_zoomed = TRUE;
     } else {
@@ -803,6 +823,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR line, int sho
     bar = CreateWindowExW(WS_EX_TOOLWINDOW, CONTROL_CLASS, L"StreamFab recovery", WS_POPUP,
                           0, 0, 1, 1, NULL, NULL, instance, NULL);
     if (!bar) return 6;
+    start_promotion_guard();
     RegisterHotKey(bar, CMD_SHOW, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S');
     RegisterHotKey(bar, CMD_RECOVER, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_HOME);
     move_hook = SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, NULL,

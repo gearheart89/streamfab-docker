@@ -1,11 +1,41 @@
 #!/usr/bin/env python3
 """Offer one controlled restart after the online installer launches StreamFab."""
 import os
+import importlib.util
 from pathlib import Path
 import signal
 import subprocess
 import sys
 import time
+
+
+def storage_setup_verified(prefix, verify_path=Path('/opt/streamfab/storage-setup-verify.py'), *, require_option=True, allow_other_folders=False):
+    """Fail closed if the saved first-install choices cannot be verified."""
+    try:
+        spec = importlib.util.spec_from_file_location('streamfab_storage_verify', verify_path)
+        if spec is None or spec.loader is None:
+            return False
+        verifier = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(verifier)
+        ini = prefix / 'drive_c/users/app/AppData/Roaming/DVDFab/StreamFab/StreamFab.ini'
+        return verifier.verify(ini, 'D:/Downloads', 'E:/StreamFab', require_option=require_option,
+                               allow_other_folders=allow_other_folders)[0]
+    except (OSError, ImportError, AttributeError, SyntaxError):
+        return False
+
+
+def storage_setup_completed(prefix):
+    """Require this boot's successful setup, not just matching old settings."""
+    session = os.environ.get('STREAMFAB_SETUP_SESSION')
+    if not session:
+        return False
+    try:
+        if (Path(session) / 'cancel').exists():
+            return False
+        marker = Path(session) / 'complete'
+        return marker.read_text(encoding='ascii') == 'verified\n' and storage_setup_verified(prefix)
+    except (OSError, UnicodeError):
+        return False
 
 
 def streamfab_processes(proc_root=Path('/proc')):
@@ -110,8 +140,11 @@ def wait_for_pending_deadline(parent, delay=600):
     return os.getppid() == parent
 
 
-def pending_notice(parent, delay=600):
+def pending_notice(parent, delay=600, folder_failure=False, installed_major=None):
     if not wait_for_pending_deadline(parent, delay):
+        return
+    session = os.environ.get('STREAMFAB_SETUP_SESSION')
+    if not folder_failure and session and (Path(session) / 'warning').exists():
         return
     import tkinter as tk
     from Xlib import X, display
@@ -124,10 +157,16 @@ def pending_notice(parent, delay=600):
     root.attributes('-topmost', True)
     frame = tk.Frame(root, padx=16, pady=12, bg='#fff7df')
     frame.pack(fill='both', expand=True)
-    tk.Label(frame, bg='#fff7df', justify='left', text=
-             'StreamFab setup has not completed its automatic restart after 10 minutes.\n'
-             'If installation is still in progress, let it finish. Otherwise,\n'
-             'restart the container to finish applying the selected fixes.').pack()
+    message = ('Automatic folder setup could not be verified.\n'
+               'After installation, in StreamFab settings select a download folder inside D:\\ and\n'
+               'a temporary folder inside E:\\, save the changes, and restart the container.'
+               if folder_failure else
+               'StreamFab setup has not completed its automatic restart after 10 minutes.\n'
+               'If installation or automatic setup is still running, let it finish. Otherwise,\n'
+               'check setup logs and restart the container to finish applying fixes.')
+    if folder_failure and installed_major is not None and installed_major != 7:
+        message += f'\nInstalled StreamFab major version {installed_major} has not been tested for automatic setup.'
+    tk.Label(frame, bg='#fff7df', justify='left', text=message).pack()
     root.update_idletasks()
     root.geometry(f'+{max(0, root.winfo_screenwidth() - root.winfo_reqwidth() - 24)}+36')
     xdisplay = display.Display()
@@ -150,6 +189,30 @@ def pending_notice(parent, delay=600):
     xdisplay.close()
 
 
+def read_installed_major_after_start(prefix, parent, delay=45):
+    """Best-effort read-only version check for an unverified setup warning."""
+    deadline = time.monotonic() + delay
+    while os.getppid() == parent and time.monotonic() < deadline:
+        if any(exe.endswith(b'\\streamfab64.exe') for _, exe, _ in streamfab_processes()):
+            try:
+                spec = importlib.util.spec_from_file_location('storage_adapter', '/opt/streamfab/storage-ui-adapter.py')
+                if spec is None or spec.loader is None:
+                    return None
+                adapter = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(adapter)
+                ui = adapter.WineUI(prefix, lambda: os.getppid() != parent)
+                result, hwnd, count, _ = ui.invoke('find-app')
+                if result == 0 and count == 1:
+                    result, _, _, major = ui.invoke('version', str(hwnd))
+                    return major if result == 0 else None
+            except Exception:
+                # Version is optional for the warning; never suppress the
+                # folder warning just because this best-effort query failed.
+                return None
+        time.sleep(2)
+    return None
+
+
 def main():
     parent = int(sys.argv[1])
     prefix = Path(os.environ['WINEPREFIX'])
@@ -158,7 +221,7 @@ def main():
     if marker.exists():
         return
     while os.getppid() == parent:
-        if cef.is_file() and installed_app_running():
+        if cef.is_file() and installed_app_running() and storage_setup_completed(prefix):
             break
         time.sleep(2)
     else:
@@ -182,7 +245,7 @@ def main():
 
     def tick():
         nonlocal remaining
-        if os.getppid() != parent or not installed_app_running():
+        if os.getppid() != parent or not installed_app_running() or not storage_setup_completed(prefix):
             root.destroy()
             return
         if remaining == 0:
@@ -216,5 +279,11 @@ if __name__ == '__main__':
         sys.exit(0 if prepare_restart() else 1)
     elif len(sys.argv) == 3 and sys.argv[1] == '--pending':
         pending_notice(int(sys.argv[2]))
+    elif len(sys.argv) == 3 and sys.argv[1] == '--storage-warning':
+        prefix = Path(os.environ['WINEPREFIX'])
+        if not storage_setup_verified(prefix, require_option=False, allow_other_folders=True):
+            parent = int(sys.argv[2])
+            major = read_installed_major_after_start(prefix, parent)
+            pending_notice(parent, delay=0, folder_failure=True, installed_major=major)
     else:
         main()

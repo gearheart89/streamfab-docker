@@ -29,6 +29,9 @@ fi
 
 shutdown() {
     trap '' TERM INT
+    if [ -n "${STREAMFAB_SETUP_SESSION:-}" ]; then
+        : > "$STREAMFAB_SETUP_SESSION/cancel" || true
+    fi
     echo 'Asking Windows applications to close...'
     wineboot -e || true
     wineserver -w || true
@@ -37,11 +40,6 @@ shutdown() {
 trap shutdown TERM INT
 postinstall_restart=0
 trap 'postinstall_restart=1' USR1
-if [ "${STREAMFAB_POSTINSTALL_RESTART:-}" = true ] &&
-   [ "${STREAMFAB_MEMORY_DEFERRED:-}" = 1 ]; then
-    python3 /opt/streamfab/postinstall-restart.py --pending "$$" &
-fi
-
 launch_windows() {
     if [ "${STREAMFAB_VIRTUAL_DESKTOP:-1}" = 1 ]; then
         # Keeping Wine's windows inside one desktop avoids the input/redraw
@@ -109,7 +107,23 @@ fi
 /usr/local/bin/streamfab-map-storage
 
 app_path=$(find_app || true)
+if [ -n "$app_path" ] && [ -f "$WINEPREFIX/.streamfab-compat/storage-setup-pending" ]; then
+    python3 /opt/streamfab/postinstall-restart.py --storage-warning "$$" &
+fi
 if [ -z "$app_path" ]; then
+    # Setup is first-install work even when the optional RAM patch or automatic
+    # Docker restart is disabled. A unique boot session prevents stale success.
+    STREAMFAB_SETUP_SESSION=$(mktemp -d /tmp/streamfab-setup.XXXXXXXX) || idle 'Could not prepare first-install setup.'
+    export STREAMFAB_SETUP_SESSION
+    mkdir -p "$WINEPREFIX/.streamfab-compat"
+    if [ ! -e "$WINEPREFIX/.streamfab-compat/storage-setup-pending" ] &&
+       [ ! -L "$WINEPREFIX/.streamfab-compat/storage-setup-pending" ]; then
+        ( set -C; : > "$WINEPREFIX/.streamfab-compat/storage-setup-pending" ) || idle 'Could not record first-install setup state.'
+    fi
+    if [ "${STREAMFAB_POSTINSTALL_RESTART:-}" = true ] &&
+       [ "${STREAMFAB_MEMORY_DEFERRED:-}" = 1 ]; then
+        python3 /opt/streamfab/postinstall-restart.py --pending "$$" &
+    fi
     installer=${STREAMFAB_INSTALLER:-/installers/streamfab_x64_7060.exe}
     if [ "${STREAMFAB_ONLINE_INSTALLER:-0}" = 1 ]; then
         # Always refetch for an uninstalled prefix, even when the image or a
@@ -128,9 +142,17 @@ if [ -z "$app_path" ]; then
         restart_watcher=$!
     fi
     launch_windows "$installer" &
-    wait "$!" || true
+    installer_pid=$!
+    python3 /opt/streamfab/storage-setup-firstboot.py "$$" &
+    setup_worker=$!
+    wait "$installer_pid" || true
     if [ "$postinstall_restart" -eq 0 ]; then
         wait_for_windows || true
+    fi
+    if kill -0 "$setup_worker" 2>/dev/null; then
+        : > "$STREAMFAB_SETUP_SESSION/cancel" || true
+        kill "$setup_worker" 2>/dev/null || true
+        wait "$setup_worker" 2>/dev/null || true
     fi
     if [ -n "$restart_watcher" ]; then
         kill "$restart_watcher" 2>/dev/null || true

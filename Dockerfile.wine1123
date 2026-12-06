@@ -9,7 +9,8 @@ RUN make -C /tmp/nested-compositor -j2 \
     && install -m 755 /tmp/nested-compositor/fastcompmgr /opt/nested-compositor \
     && x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -municode -mwindows \
        /tmp/nested-compositor/wine-order-bridge.c -o /opt/WineOrderBridge.exe -luser32
-COPY rootfs/streamfab-control.c rootfs/recovery-policy.h /tmp/
+COPY rootfs/streamfab-control.c rootfs/recovery-policy.h rootfs/promotion-guard.c rootfs/promotion-policy.h /tmp/
+COPY rootfs/storage-ui-driver.c /tmp/storage-ui-driver.c
 COPY rootfs/tray-style.c rootfs/x11-flush.c /tmp/
 COPY rootfs/cef-memory /tmp/cef-memory
 RUN mkdir -p /opt/streamfab/lib/x86_64-linux-gnu /opt/streamfab/lib/i386-linux-gnu \
@@ -18,6 +19,12 @@ RUN mkdir -p /opt/streamfab/lib/x86_64-linux-gnu /opt/streamfab/lib/i386-linux-g
     && x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -municode -mwindows \
        /tmp/streamfab-control.c -o /opt/streamfab/StreamFabControl.exe \
        -luser32 -lshell32 -lole32 -luuid -lgdi32 \
+    && x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -municode \
+       /tmp/promotion-guard.c -o /opt/streamfab/StreamFabPromotionGuard.exe \
+       -luser32 -lole32 -loleaut32 -luuid \
+    && x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -municode -mwindows \
+       /tmp/storage-ui-driver.c -o /opt/streamfab/StreamFabStorageUI.exe \
+       -luser32 -lole32 -loleaut32 -luuid -lversion \
     && x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -shared \
        /tmp/tray-style.c -o /opt/streamfab/StreamFabTrayStyle-v2.dll -luser32 -lgdi32 \
     && cc -m64 -shared -fPIC -O2 -Wall -Wextra -Werror /tmp/x11-flush.c \
@@ -70,6 +77,8 @@ COPY --chmod=755 rootfs/desktop-size.sh /usr/local/bin/streamfab-desktop-size
 COPY --chmod=755 rootfs/updater-compat.py /usr/local/bin/streamfab-updater-compat
 COPY rootfs/recovery-panel.py /opt/streamfab/recovery-panel.py
 COPY rootfs/postinstall-restart.py /opt/streamfab/postinstall-restart.py
+COPY rootfs/storage-setup-verify.py /opt/streamfab/storage-setup-verify.py
+COPY rootfs/storage-setup-flow.py rootfs/storage-ui-adapter.py rootfs/storage-setup-firstboot.py rootfs/storage-setup-notice.py /opt/streamfab/
 COPY --chmod=755 rootfs/recovery-panel-run.sh /etc/services.d/recovery-panel/run
 RUN touch /etc/services.d/recovery-panel/openbox.dep \
     /etc/services.d/recovery-panel/respawn /etc/services.d/gui/recovery-panel.dep
