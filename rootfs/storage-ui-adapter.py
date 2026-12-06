@@ -124,7 +124,7 @@ class WineUI:
 
     def invoke(self, action, app='0'):
         self.check()
-        if (action in ('probe-temp', 'temp', 'output') and
+        if (action in ('probe-temp', 'temp', 'output', 'disable-folder') and
                 self.app is not None and self.start_session()):
             result = self.invoke_cached(action)
             if result[0] not in (6, 50):
@@ -327,7 +327,7 @@ class WineUI:
         self.wait(lambda: self.try_action('save'))
         return self.wait(lambda: not self.probe('save'))
 
-    def disable_folder_opening(self):
+    def toggle_folder_opening(self):
         self.action('disable-folder')
         # save_changes waits for the pending Save control; the saved INI is
         # then checked for false. Never retry a checkbox click blindly.

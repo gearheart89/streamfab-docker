@@ -130,7 +130,7 @@ class AdapterTests(unittest.TestCase):
 
     def test_checkbox_is_clicked_once_without_a_redundant_probe(self):
         self.ui.action = Mock()
-        self.assertTrue(self.ui.disable_folder_opening())
+        self.assertTrue(self.ui.toggle_folder_opening())
         self.ui.action.assert_called_once_with('disable-folder')
         self.ui.invoke.assert_not_called()
 

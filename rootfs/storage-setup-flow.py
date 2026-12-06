@@ -50,6 +50,10 @@ def run(ui, settings, *, first_install, output='D:/Downloads', temp='E:/StreamFa
     before = settings.read()
     if before is None:
         raise SetupError('saved settings unavailable')
+    option = before.get('OpenFolderAfterFinish', '').strip().casefold()
+    if option not in ('', 'true', 'false'):
+        raise SetupError('folder-opening setting is unknown')
+    starting_values = before.copy()
     # An absent executable does not prove the prefix has no user data. Only
     # replace the observed fresh-install defaults or the requested values.
     for key, drive, default, desired in (
@@ -74,14 +78,26 @@ def run(ui, settings, *, first_install, output='D:/Downloads', temp='E:/StreamFa
             if not ui.select_directory(key, value):
                 raise SetupError(key + ' selection not verified')
             changes = True
-    if changes:
+    # On a fresh profile an absent key has been observed with the box checked.
+    # The provisional toggle is verified after saving and corrected at most
+    # once if the application persisted true instead.
+    if option in ('', 'true'):
         check_cancel()
         step(9)
+        if not ui.toggle_folder_opening():
+            raise SetupError('folder-opening control unavailable')
+        changes = True
+    if changes:
+        check_cancel()
+        step(10)
         if not ui.save_changes():
-            raise SetupError('folder save not verified')
+            raise SetupError('settings save not verified')
         before = ui.wait_for_saved(settings, lambda values:
             _verify.normalize_drive_path(values.get('DVDFabTmpDir', ''), 'E') == wanted_temp and
-            _verify.normalize_drive_path(values.get('DRMDownloaderOutputPath', ''), 'D') == wanted_output)
+            _verify.normalize_drive_path(values.get('DRMDownloaderOutputPath', ''), 'D') == wanted_output and
+            values.get('OpenFolderAfterFinish', '').strip().casefold() in ('true', 'false') and
+            any(values.get(key, '') != starting_values.get(key, '') for key in
+                ('DVDFabTmpDir', 'DRMDownloaderOutputPath', 'OpenFolderAfterFinish')))
         if before is None:
             raise SetupError('saved settings unavailable after folder save')
     if (_verify.normalize_drive_path(before.get('DVDFabTmpDir', ''), 'E') != wanted_temp or
@@ -91,11 +107,10 @@ def run(ui, settings, *, first_install, output='D:/Downloads', temp='E:/StreamFa
     option = before.get('OpenFolderAfterFinish', '').strip().casefold()
     if option == 'true':
         check_cancel()
-        step(10)
-        if not ui.page_is_clean() or not ui.disable_folder_opening():
+        step(11)
+        if not ui.page_is_clean() or not ui.toggle_folder_opening():
             raise SetupError('folder-opening setting not saved')
         check_cancel()
-        step(11)
         if not ui.save_changes():
             raise SetupError('folder-opening setting not saved')
     elif option != 'false':

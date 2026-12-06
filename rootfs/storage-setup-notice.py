@@ -29,8 +29,8 @@ def main():
         'Checking News window', 'Opening settings',
         'Opening Downloads and storage', 'Checking saved settings',
         'Selecting temporary folder', 'Selecting download folder',
-        'Saving changes (1 of 2)', 'Disabling automatic folder opening',
-        'Saving changes (2 of 2)', 'Verifying saved settings',
+        'Disabling automatic folder opening', 'Saving changes',
+        'Correcting folder opening if needed', 'Verifying saved settings',
         'Finishing setup',
     )
     step_label = tk.StringVar(value=f'Executing step 1 of {len(descriptions)}')

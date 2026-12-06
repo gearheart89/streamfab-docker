@@ -377,8 +377,8 @@ typedef struct {
     IUIAutomationCondition *all;
     IUIAutomationElement *fields[3];
     IUIAutomationElement *buttons[128];
-    IUIAutomationElement *stack[25], *chains[2][25], *section;
-    unsigned chain_len[2];
+    IUIAutomationElement *stack[25], *chains[3][25], *section, *checkbox_section;
+    unsigned chain_len[3];
     unsigned count[3], button_count, nodes;
     ULONGLONG deadline;
     BOOL incomplete, capture_chains;
@@ -401,8 +401,10 @@ static void cache_clear(StorageCache *c)
 {
     unsigned i, j;
     if (c->section) IUIAutomationElement_Release(c->section);
+    if (c->checkbox_section) IUIAutomationElement_Release(c->checkbox_section);
     c->section = NULL;
-    for (i = 0; i < 2; ++i) {
+    c->checkbox_section = NULL;
+    for (i = 0; i < 3; ++i) {
         for (j = 0; j < c->chain_len[i]; ++j) IUIAutomationElement_Release(c->chains[i][j]);
         c->chain_len[i] = 0;
     }
@@ -445,7 +447,7 @@ static void cache_walk(StorageCache *c, IUIAutomationElement *element, unsigned 
             if (++c->count[i] == 1) {
                 IUIAutomationElement_AddRef(element);
                 c->fields[i] = element;
-                if (c->capture_chains && i < 2) {
+                if (c->capture_chains) {
                     unsigned k;
                     c->chain_len[i] = depth + 1;
                     for (k = 0; k <= depth; ++k) {
@@ -500,6 +502,10 @@ static int cache_rebuild(StorageCache *c)
             IUIAutomationElement_AddRef(c->section);
         }
     }
+    if (c->count[2] == 1 && c->chain_len[2] >= 2) {
+        c->checkbox_section = c->chains[2][c->chain_len[2] - 2];
+        IUIAutomationElement_AddRef(c->checkbox_section);
+    }
     return 0;
 }
 
@@ -507,7 +513,7 @@ static int cache_rebuild(StorageCache *c)
 static int cache_action(StorageCache *c, const WCHAR *command)
 {
     StorageCache scoped = {0};
-    BOOL probe = FALSE;
+    BOOL probe = FALSE, box;
     unsigned index, i, adjacent = 0;
     CONTROLTYPEID type = 0;
     BSTR name = NULL;
@@ -519,8 +525,9 @@ static int cache_action(StorageCache *c, const WCHAR *command)
     if (!wcsncmp(command, L"probe-", 6)) { probe = TRUE; command += 6; }
     if (!wcscmp(command, L"temp")) index = 0;
     else if (!wcscmp(command, L"output")) index = 1;
-    else if (!wcscmp(command, L"disable-folder")) return cache_miss(12);
+    else if (!wcscmp(command, L"disable-folder")) index = 2;
     else return 2;
+    box = index == 2;
     GetWindowThreadProcessId(c->app, &pid);
     if (!pid || pid != c->pid || !IsWindowVisible(c->app) || !IsWindowEnabled(c->app)) return cache_miss(1);
     if (c->count[index] == 0 || !c->fields[index]) return cache_miss(2);
@@ -541,25 +548,43 @@ static int cache_action(StorageCache *c, const WCHAR *command)
     scoped.app = c->app; scoped.pid = c->pid; scoped.uia = c->uia; scoped.all = c->all;
     scoped.deadline = GetTickCount64() + 40000;
     cache_walk(&scoped, c->section, 0);
-    if (scoped.incomplete || scoped.count[0] != 1 || scoped.count[1] != 1 ||
-        FAILED(IUIAutomationElement_get_CurrentBoundingRectangle(scoped.fields[index], &refreshed)) ||
-        !EqualRect(&field, &refreshed)) {
+    if (scoped.incomplete || scoped.count[0] != 1 || scoped.count[1] != 1) {
         cache_clear(&scoped); return cache_miss(14);
     }
-    for (i = 0; i < scoped.button_count; ++i) {
-        RECT candidate;
-        if (FAILED(IUIAutomationElement_get_CurrentBoundingRectangle(scoped.buttons[i], &candidate))) {
-            cache_clear(&scoped); return cache_miss(5);
+    if (box) {
+        StorageCache checkbox = {0};
+        cache_clear(&scoped);
+        if (!c->checkbox_section) return cache_miss(16);
+        checkbox.app = c->app; checkbox.pid = c->pid; checkbox.uia = c->uia; checkbox.all = c->all;
+        checkbox.deadline = GetTickCount64() + 40000;
+        cache_walk(&checkbox, c->checkbox_section, 0);
+        if (checkbox.incomplete || checkbox.count[2] != 1 ||
+            FAILED(IUIAutomationElement_get_CurrentBoundingRectangle(checkbox.fields[2], &refreshed)) ||
+            !EqualRect(&field, &refreshed)) {
+            cache_clear(&checkbox); return cache_miss(17);
         }
-        if (abs(candidate.left - field.right) <= 3 && abs(candidate.top - field.top) <= 3 &&
-            abs(candidate.bottom - field.bottom) <= 3 && candidate.right > candidate.left) {
-            target = candidate; ++adjacent;
+        target = refreshed;
+        cache_clear(&checkbox);
+    } else {
+        if (FAILED(IUIAutomationElement_get_CurrentBoundingRectangle(scoped.fields[index], &refreshed)) ||
+            !EqualRect(&field, &refreshed)) {
+            cache_clear(&scoped); return cache_miss(14);
         }
+        for (i = 0; i < scoped.button_count; ++i) {
+            RECT candidate;
+            if (FAILED(IUIAutomationElement_get_CurrentBoundingRectangle(scoped.buttons[i], &candidate))) {
+                cache_clear(&scoped); return cache_miss(5);
+            }
+            if (abs(candidate.left - field.right) <= 3 && abs(candidate.top - field.top) <= 3 &&
+                abs(candidate.bottom - field.bottom) <= 3 && candidate.right > candidate.left) {
+                target = candidate; ++adjacent;
+            }
+        }
+        cache_clear(&scoped);
+        if (adjacent != 1) return cache_miss(6);
     }
-    cache_clear(&scoped);
-    if (adjacent != 1) return cache_miss(6);
     if (!GetWindowRect(c->app, &bounds)) return cache_miss(7);
-    point.x = (target.left + target.right) / 2;
+    point.x = box ? target.left + 8 : (target.left + target.right) / 2;
     point.y = (target.top + target.bottom) / 2;
     if (!PtInRect(&bounds, point)) return cache_miss(7);
     hit = WindowFromPoint(point);
