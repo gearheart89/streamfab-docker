@@ -72,7 +72,8 @@ class WineUI:
             match = re.fullmatch(r'result=(\d+) hwnd=([0-9A-Fa-f]+) count=(\d+) major=(\d+) state=(\d+)\s*', text)
             if match:
                 result = tuple(int(match.group(i), 16 if i == 2 else 10) for i in range(1, 6))
-                print(f'Storage setup: {action} result={result[0]} elapsed={time.monotonic() - started:.1f}s', flush=True)
+                state = f' state={result[4]}' if action == 'state' else ''
+                print(f'Storage setup: {action} result={result[0]}{state} elapsed={time.monotonic() - started:.1f}s', flush=True)
                 return result
             time.sleep(.2)
         raise AdapterError('UI driver timed out')
