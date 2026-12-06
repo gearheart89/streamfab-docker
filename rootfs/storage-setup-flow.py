@@ -100,7 +100,4 @@ def run(ui, settings, *, first_install, output='D:/Downloads', temp='E:/StreamFa
         _verify.normalize_drive_path(after.get('DRMDownloaderOutputPath', ''), 'D') != wanted_output or
         after.get('OpenFolderAfterFinish', '').strip().casefold() != 'false'):
         raise SetupError('final saved settings verification failed')
-    check_cancel()
-    if not ui.dismiss_optional_news():
-        raise SetupError('could not dismiss StreamFab News')
     return True

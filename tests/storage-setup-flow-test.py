@@ -44,9 +44,6 @@ class FakeUI:
         self.actions.append('disable')
         self.pending['OpenFolderAfterFinish'] = 'false'
         return True
-    def dismiss_optional_news(self):
-        self.actions.append('news-check')
-        return True
 
 
 class FlowTests(unittest.TestCase):
@@ -54,7 +51,7 @@ class FlowTests(unittest.TestCase):
         settings = FakeSettings()
         ui = FakeUI(settings)
         self.assertTrue(flow.run(ui, settings, first_install=True))
-        self.assertEqual(ui.actions, ['DVDFabTmpDir', 'DRMDownloaderOutputPath', 'save', 'disable', 'save', 'news-check'])
+        self.assertEqual(ui.actions, ['DVDFabTmpDir', 'DRMDownloaderOutputPath', 'save', 'disable', 'save'])
         self.assertEqual(settings.saved['OpenFolderAfterFinish'], 'false')
 
     def test_existing_install_never_changes_settings(self):

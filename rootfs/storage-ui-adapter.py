@@ -92,19 +92,12 @@ class WineUI:
 
     def try_action(self, target):
         """Wait for a control without sending a click until it is unique."""
-        deadline = time.monotonic() + self.timeout
-        while time.monotonic() < deadline:
-            result, _, _, _, _ = self.invoke(target, self.app)
-            if result == 32 and target != 'news':
-                # Driver guarantees this result was returned before any input.
-                self.dismiss_optional_news()
-                continue
-            if result == 20:
-                return False
-            if result != 0:
-                raise AdapterError('UI action failed: ' + target)
-            return True
-        raise AdapterError('News window repeatedly blocked UI action: ' + target)
+        result, _, _, _, _ = self.invoke(target, self.app)
+        if result == 20:
+            return False
+        if result != 0:
+            raise AdapterError('UI action failed: ' + target)
+        return True
 
     def state(self):
         result, _, _, _, flags = self.invoke('state', self.app)
@@ -189,6 +182,7 @@ class WineUI:
                     self.wait(lambda: self.try_action('storage'))
                     return self.wait(lambda: self.probe('temp'))
                 if flags & 64:
+                    self.dismiss_optional_news()
                     self.action('account')
                     self.wait(lambda: self.try_action('settings'))
                     self.wait(lambda: self.try_action('storage'))

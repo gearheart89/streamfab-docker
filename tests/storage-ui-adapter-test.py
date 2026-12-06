@@ -65,12 +65,19 @@ class AdapterTests(unittest.TestCase):
         self.assertTrue(self.ui.dismiss_optional_news())
         self.ui.probe.assert_called_once_with('news')
 
-    def test_action_retries_only_after_news_blocked_before_input(self):
-        self.ui.invoke.side_effect = [(32, 0, 0, 0, 0), (0, 0, 0, 0, 0)]
+    def test_news_is_checked_before_opening_account(self):
+        self.ui.timeout = 90
+        self.ui.check = Mock()
+        self.ui.invoke.side_effect = [(0, 123, 1, 0, 0), (0, 0, 0, 7, 0)]
+        self.ui.wait = lambda predicate: predicate()
+        self.ui.state = Mock(return_value=128 | 64)
         self.ui.dismiss_optional_news = Mock(return_value=True)
-        self.assertTrue(self.ui.try_action('storage'))
+        self.ui.action = Mock()
+        self.ui.try_action = Mock(return_value=True)
+        self.ui.probe = Mock(return_value=True)
+        self.assertTrue(self.ui.open_storage())
         self.ui.dismiss_optional_news.assert_called_once_with()
-        self.assertEqual(self.ui.invoke.call_count, 2)
+        self.ui.action.assert_called_once_with('account')
 
     def test_navigation_deadline_restarts_after_verified_progress(self):
         self.ui.timeout = 90

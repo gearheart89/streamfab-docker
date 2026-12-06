@@ -406,15 +406,6 @@ static int run(int argc, WCHAR **argv)
         if (setup_canceled()) return 30;
         return PostMessageW(news.window, WM_CLOSE, 0, 0) ? 0 : 9;
     }
-    /* News is a separate nonmodal window and may appear after the startup
-     * state scan. Never click through it; let the coordinator close it first. */
-    if (!probe && wcscmp(action, L"trial") && wcscmp(action, L"license")) {
-        NewsSearch news = {0};
-        GetWindowThreadProcessId(s.app, &news.pid);
-        EnumWindows(find_news, (LPARAM)&news);
-        if (news.count > 1) return 21;
-        if (news.count == 1) return 32; /* No input has been sent. */
-    }
     if (!wcscmp(action, L"license")) { s.label = L"Unauthorized"; s.type = 50020; s.require_owner = TRUE; s.license_mode = TRUE; box = FALSE; }
     else
     if (!selector(action, &s.label, &s.type, &box)) return 2;
@@ -459,13 +450,7 @@ static int run(int argc, WCHAR **argv)
     hit = WindowFromPoint(point);
     if (hit) GetWindowThreadProcessId(hit, &hit_pid);
     if (!hit || hit_pid != pid || GetAncestor(hit, GA_ROOT) != s.window ||
-        !IsWindowEnabled(hit) || !ScreenToClient(hit, &point)) {
-        NewsSearch news = {0};
-        news.pid = pid;
-        EnumWindows(find_news, (LPARAM)&news);
-        hr = news.count == 1 ? 32 : (news.count > 1 ? 21 : 8);
-        goto done;
-    }
+        !IsWindowEnabled(hit) || !ScreenToClient(hit, &point)) { hr = 8; goto done; }
     if (setup_canceled()) { hr = 30; goto done; }
     if (!PostMessageW(hit, WM_MOUSEMOVE, 0, MAKELPARAM(point.x, point.y)) ||
         !PostMessageW(hit, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(point.x, point.y)) ||
