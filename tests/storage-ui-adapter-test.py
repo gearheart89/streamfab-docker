@@ -39,6 +39,31 @@ class AdapterTests(unittest.TestCase):
         self.assertFalse(self.ui.select_directory('DVDFabTmpDir', 'E:/Other'))
         self.ui.invoke.assert_not_called()
 
+    def test_save_clicks_once_and_waits_for_pending_changes_to_clear(self):
+        self.ui.wait = lambda predicate: predicate()
+        self.ui.try_action = Mock(return_value=True)
+        self.ui.probe = Mock(return_value=False)
+        self.assertTrue(self.ui.save_changes())
+        self.ui.try_action.assert_called_once_with('save')
+        self.ui.probe.assert_called_once_with('save')
+
+    def test_checkbox_is_clicked_once_without_a_redundant_probe(self):
+        self.ui.action = Mock()
+        self.assertTrue(self.ui.disable_folder_opening())
+        self.ui.action.assert_called_once_with('disable-folder')
+        self.ui.invoke.assert_not_called()
+
+    def test_optional_news_is_closed_only_if_present(self):
+        self.ui.wait = lambda predicate: predicate()
+        self.ui.try_action = Mock(return_value=False)
+        self.ui.probe = Mock()
+        self.assertTrue(self.ui.dismiss_optional_news())
+        self.ui.probe.assert_not_called()
+        self.ui.try_action.return_value = True
+        self.ui.probe.return_value = False
+        self.assertTrue(self.ui.dismiss_optional_news())
+        self.ui.probe.assert_called_once_with('news')
+
     def test_navigation_deadline_restarts_after_verified_progress(self):
         self.ui.timeout = 90
         self.ui.cancelled = lambda: False

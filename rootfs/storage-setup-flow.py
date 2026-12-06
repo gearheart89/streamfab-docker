@@ -1,7 +1,6 @@
 """First-install storage setup orchestration; the UI adapter must verify actions.
 
-This module deliberately has no entry point and is not wired to startup until
-the Wine UI adapter and first-install integration have been validated.
+The Wine UI adapter supplies guarded actions and saved-state verification.
 """
 import importlib.util
 from pathlib import Path
@@ -101,4 +100,7 @@ def run(ui, settings, *, first_install, output='D:/Downloads', temp='E:/StreamFa
         _verify.normalize_drive_path(after.get('DRMDownloaderOutputPath', ''), 'D') != wanted_output or
         after.get('OpenFolderAfterFinish', '').strip().casefold() != 'false'):
         raise SetupError('final saved settings verification failed')
+    check_cancel()
+    if not ui.dismiss_optional_news():
+        raise SetupError('could not dismiss StreamFab News')
     return True

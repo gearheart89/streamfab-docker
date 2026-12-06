@@ -201,17 +201,26 @@ class WineUI:
         self.action(button)
         self.wait(lambda: self.probe('picker'))
         self.action(choose)
-        self.wait(lambda: not self.probe('picker'))
-        return self.wait(lambda: self.probe('save'))
+        # Both selections are verified together against saved settings after
+        # Save. A full accessibility scan after each picker adds substantial
+        # delay without proving which directory the application accepted.
+        return self.wait(lambda: not self.probe('picker'))
 
     def save_changes(self):
-        if not self.probe('save'):
-            return False
-        self.action('save')
+        # The action itself requires one uniquely identified Save control.
+        # Retry only while it is absent; never send a second click.
+        self.wait(lambda: self.try_action('save'))
         return self.wait(lambda: not self.probe('save'))
 
     def disable_folder_opening(self):
-        if not self.probe('disable-folder'):
-            return False
         self.action('disable-folder')
-        return self.wait(lambda: self.probe('save'))
+        # save_changes waits for the pending Save control; the saved INI is
+        # then checked for false. Never retry a checkbox click blindly.
+        return True
+
+    def dismiss_optional_news(self):
+        # News can appear after the initial startup screen was inspected.
+        # This inexpensive same-process, exact-title search never clicks UI.
+        if self.try_action('news'):
+            self.wait(lambda: not self.probe('news'))
+        return True
