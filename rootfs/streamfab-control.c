@@ -753,7 +753,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR line, int sho
     LPARAM command_data = 0;
     HWND existing;
     const WCHAR *report_path = NULL;
-    BOOL quit = FALSE;
+    BOOL quit = FALSE, watch_only = FALSE;
     WNDCLASSW cls = {.lpfnWndProc = bar_proc, .hInstance = instance,
                     .hCursor = NULL, .hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1), .lpszClassName = CONTROL_CLASS};
     MSG message;
@@ -763,6 +763,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR line, int sho
     arguments = CommandLineToArgvW(GetCommandLineW(), &count);
     for (i = 1; arguments && i < count; ++i) {
         if (same_name(arguments[i], L"--recover")) command = CMD_RECOVER;
+        else if (same_name(arguments[i], L"--watch")) watch_only = TRUE;
         else if (same_name(arguments[i], L"--tray-on")) command = CMD_TRAY_ON;
         else if (same_name(arguments[i], L"--tray-off")) command = CMD_TRAY_OFF;
         else if (same_name(arguments[i], L"--resize") && i + 2 < count) {
@@ -810,12 +811,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR line, int sho
     if (GetEnvironmentVariableW(L"STREAMFAB_EMBED_TRAY", option, ARRAYSIZE(option))) embed_tray = same_name(option, L"1");
     existing = FindWindowW(CONTROL_CLASS, NULL);
     if (quit) { if (existing) PostMessageW(existing, WM_CLOSE, 0, 0); return 0; }
-    if (existing) { PostMessageW(existing, CONTROL_MESSAGE, command, command_data); return 0; }
+    if (existing) { if (!watch_only) PostMessageW(existing, CONTROL_MESSAGE, command, command_data); return 0; }
     singleton = CreateMutexW(NULL, TRUE, L"Local\\StreamFabContainerRecovery");
     if (!singleton) return 3;
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         for (i = 0; i < 20 && !(existing = FindWindowW(CONTROL_CLASS, NULL)); ++i) Sleep(100);
-        if (existing) PostMessageW(existing, CONTROL_MESSAGE, command, command_data);
+        if (existing && !watch_only) PostMessageW(existing, CONTROL_MESSAGE, command, command_data);
         CloseHandle(singleton); return existing ? 0 : 4;
     }
     cls.hCursor = LoadCursorW(NULL, IDC_ARROW);
@@ -830,7 +831,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR line, int sho
                                moved, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     install_shortcuts();
     SetTimer(bar, 1, 1000, NULL);
-    control_action(command, command_data);
+    if (!watch_only) control_action(command, command_data);
     while (GetMessageW(&message, NULL, 0, 0) > 0) {
         TranslateMessage(&message); DispatchMessageW(&message);
     }

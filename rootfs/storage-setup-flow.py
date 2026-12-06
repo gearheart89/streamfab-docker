@@ -15,7 +15,7 @@ class SetupError(Exception):
     """A setup action failed or could not be independently verified."""
 
 
-def run(ui, settings, *, first_install, output='D:/Downloads', temp='E:/StreamFab', cancelled=None):
+def run(ui, settings, *, first_install, output='D:/Downloads', temp='E:/StreamFab', cancelled=None, progress=None):
     """Run once through an adapter; all UI operations return verified outcomes.
 
     The adapter must fail closed on ambiguous windows, pending user edits,
@@ -25,6 +25,9 @@ def run(ui, settings, *, first_install, output='D:/Downloads', temp='E:/StreamFa
     def check_cancel():
         if cancelled is not None and cancelled():
             raise SetupError('setup canceled')
+    def step(number):
+        if progress is not None:
+            progress(number)
 
     check_cancel()
     if not first_install:
@@ -34,12 +37,15 @@ def run(ui, settings, *, first_install, output='D:/Downloads', temp='E:/StreamFa
     if not wanted_output or not wanted_temp:
         raise SetupError('invalid destination')
     check_cancel()
+    step(1)
     if not ui.prepare_destinations(output, temp):
         raise SetupError('destination unavailable')
     check_cancel()
+    step(2)
     if not ui.open_storage() or not ui.page_is_clean():
         raise SetupError('settings unavailable or contain pending changes')
 
+    step(3)
     before = settings.read()
     if before is None:
         raise SetupError('saved settings unavailable')
@@ -63,11 +69,13 @@ def run(ui, settings, *, first_install, output='D:/Downloads', temp='E:/StreamFa
         current = _verify.normalize_drive_path(before.get(key, ''), drive)
         if current != desired:
             check_cancel()
+            step(4 if key == 'DVDFabTmpDir' else 5)
             if not ui.select_directory(key, value):
                 raise SetupError(key + ' selection not verified')
             changes = True
     if changes:
         check_cancel()
+        step(6)
         if not ui.save_changes():
             raise SetupError('folder save not verified')
         before = ui.wait_for_saved(settings, lambda values:
@@ -82,6 +90,7 @@ def run(ui, settings, *, first_install, output='D:/Downloads', temp='E:/StreamFa
     option = before.get('OpenFolderAfterFinish', '').strip().casefold()
     if option == 'true':
         check_cancel()
+        step(7)
         if not ui.page_is_clean() or not ui.disable_folder_opening():
             raise SetupError('folder-opening setting not saved')
         check_cancel()
@@ -90,6 +99,7 @@ def run(ui, settings, *, first_install, output='D:/Downloads', temp='E:/StreamFa
     elif option != 'false':
         raise SetupError('folder-opening setting is unknown')
     check_cancel()
+    step(8)
     after = ui.wait_for_saved(settings, lambda values:
         _verify.normalize_drive_path(values.get('DVDFabTmpDir', ''), 'E') == wanted_temp and
         _verify.normalize_drive_path(values.get('DRMDownloaderOutputPath', ''), 'D') == wanted_output and

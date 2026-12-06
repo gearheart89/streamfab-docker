@@ -42,7 +42,14 @@ def main():
     notice = None
     ui = None
     try:
-        notice = subprocess.Popen([sys.executable, '/opt/streamfab/storage-setup-notice.py'],
+        progress_path = session / 'progress'
+        def progress(step):
+            temporary_progress = session / 'progress.tmp'
+            temporary_progress.write_text(str(step), encoding='ascii')
+            os.replace(temporary_progress, progress_path)
+
+        progress(1)
+        notice = subprocess.Popen([sys.executable, '/opt/streamfab/storage-setup-notice.py', str(progress_path)],
                                   stdout=subprocess.PIPE, text=True, bufsize=1)
 
         def watch_notice():
@@ -61,7 +68,8 @@ def main():
         ui = adapter.WineUI(prefix, lambda: canceled.is_set() or os.getppid() != parent)
         settings = adapter.SavedSettings(prefix)
         flow.run(ui, settings, first_install=True,
-                 cancelled=lambda: canceled.is_set() or os.getppid() != parent)
+                 cancelled=lambda: canceled.is_set() or os.getppid() != parent,
+                 progress=progress)
         if canceled.is_set() or os.getppid() != parent:
             raise RuntimeError('setup canceled')
         temporary = session / 'complete.tmp'

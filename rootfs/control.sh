@@ -9,7 +9,7 @@ fi
 mode=${1:-show}
 shift || true
 case "$mode" in
-    show|recover|daemon|tray-on|tray-off|resize) set -- "--$mode" "$@" ;;
+    show|recover|daemon|watch|tray-on|tray-off|resize) set -- "--$mode" "$@" ;;
     inspect)
         [ "$#" -eq 1 ] || { echo 'Usage: streamfab-control inspect REPORT_PATH' >&2; exit 2; }
         set -- --inspect "$(winepath -w "$1")" ;;

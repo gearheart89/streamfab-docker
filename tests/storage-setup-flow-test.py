@@ -50,7 +50,9 @@ class FlowTests(unittest.TestCase):
     def test_fresh_setup_saves_folders_then_disables_and_verifies(self):
         settings = FakeSettings()
         ui = FakeUI(settings)
-        self.assertTrue(flow.run(ui, settings, first_install=True))
+        steps = []
+        self.assertTrue(flow.run(ui, settings, first_install=True, progress=steps.append))
+        self.assertEqual(steps, list(range(1, 9)))
         self.assertEqual(ui.actions, ['DVDFabTmpDir', 'DRMDownloaderOutputPath', 'save', 'disable', 'save'])
         self.assertEqual(settings.saved['OpenFolderAfterFinish'], 'false')
 

@@ -183,6 +183,14 @@ class WineUI:
                     return self.wait(lambda: self.probe('temp'))
                 if flags & 64:
                     self.dismiss_optional_news()
+                    if (os.environ.get('STREAMFAB_RECOVERY_CONTROLS', '1') == '1' and
+                            os.environ.get('STREAMFAB_VIRTUAL_DESKTOP', '1') == '1'):
+                        try:
+                            subprocess.Popen(['/usr/local/bin/streamfab-control', 'watch'],
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                             start_new_session=True)
+                        except OSError:
+                            print('Storage setup: tray controller could not start', flush=True)
                     self.action('account')
                     self.wait(lambda: self.try_action('settings'))
                     self.wait(lambda: self.try_action('storage'))

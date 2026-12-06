@@ -2,11 +2,12 @@
 """Display a cancelable first-install setup notice; print CANCEL on request.
 
 The caller owns this process and must terminate it when setup finishes. This
-notice never grabs keyboard or mouse input. It is not yet connected to startup.
+notice never grabs keyboard or mouse input.
 """
 import os
 import sys
 import tkinter as tk
+from pathlib import Path
 
 from Xlib import X, display
 
@@ -23,6 +24,28 @@ def main():
     tk.Label(frame, bg='#fff7df', justify='left', text=(
         'Automated StreamFab setup is proceeding.\n'
         'Please do not click or type until setup finishes.')).pack()
+    descriptions = (
+        'Checking destinations', 'Opening storage settings',
+        'Checking saved settings', 'Selecting temporary folder',
+        'Selecting download folder', 'Saving folder settings',
+        'Disabling automatic folder opening', 'Verifying saved settings',
+    )
+    step_label = tk.StringVar(value='Executing step 1 of 8')
+    detail_label = tk.StringVar(value=descriptions[0])
+    tk.Label(frame, bg='#fff7df', textvariable=step_label, anchor='w', width=40).pack(pady=(8, 0))
+    tk.Label(frame, bg='#fff7df', textvariable=detail_label, anchor='w', width=40).pack()
+    progress_path = Path(sys.argv[1]) if len(sys.argv) == 2 else None
+
+    def update_progress():
+        if progress_path is not None:
+            try:
+                step = int(progress_path.read_text(encoding='ascii'))
+                if 1 <= step <= len(descriptions):
+                    step_label.set(f'Executing step {step} of {len(descriptions)}')
+                    detail_label.set(descriptions[step - 1])
+            except (OSError, ValueError, UnicodeError):
+                pass
+        root.after(1000, update_progress)
 
     def cancel():
         print('CANCEL', flush=True)
@@ -52,6 +75,7 @@ def main():
             root.destroy()
 
     try:
+        update_progress()
         raise_notice()
         root.mainloop()
     finally:
