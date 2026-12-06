@@ -9,6 +9,9 @@ def notify():
     import tkinter as tk
     root = tk.Tk()
     root.title('StreamFab memory notice')
+    # Keep the warning above Wine's unmanaged virtual desktop. A managed Tk
+    # window can remain underneath it even when its X11 frame is raised.
+    root.overrideredirect(True)
     root.resizable(False, False)
     root.attributes('-topmost', True)
     frame = tk.Frame(root, padx=16, pady=12, bg='#fff7df')

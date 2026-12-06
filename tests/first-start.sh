@@ -17,11 +17,23 @@ esac
 EOF
 chmod +x "$work/opt/startapp-core.sh" "$work/bin/python3"
 export TEST_WORK=$work WINEPREFIX="$work/prefix" STREAMFAB_RAM_PATCH=true
+STREAMFAB_RAM_PATCH=false PATH="$work/bin:$PATH" sh "$work/launch.sh" 2> "$work/log"
+[ -f "$work/core" ] && [ ! -e "$work/notices" ]
+if grep -q 'Memory optimization unavailable' "$work/log"; then
+    echo 'Disabled memory optimization emitted a warning.' >&2
+    exit 1
+fi
 PATH="$work/bin:$PATH" sh "$work/launch.sh" 2> "$work/log"
 [ -f "$work/core" ] && [ ! -e "$work/notices" ]
 grep -q 'not installed yet' "$work/log"
 mkdir -p "$work/prefix/drive_c/Program Files/DVDFab/StreamFab"
 touch "$work/prefix/drive_c/Program Files/DVDFab/StreamFab/StreamFab64.exe"
+STREAMFAB_RAM_PATCH=false PATH="$work/bin:$PATH" sh "$work/launch.sh" 2> "$work/log"
+[ ! -e "$work/notices" ]
+if grep -q 'Memory optimization unavailable' "$work/log"; then
+    echo 'Disabled memory optimization warned for an installed application.' >&2
+    exit 1
+fi
 PATH="$work/bin:$PATH" sh "$work/launch.sh" 2> "$work/log"
 for n in 1 2 3 4 5; do [ -f "$work/notices" ] && break; sleep 1; done
 grep -q -- '--notify' "$work/notices"
