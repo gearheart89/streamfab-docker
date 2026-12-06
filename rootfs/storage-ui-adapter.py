@@ -86,18 +86,24 @@ class WineUI:
         raise AdapterError('UI inspection ambiguous: ' + target)
 
     def action(self, target):
-        result, _, _, _, _ = self.invoke(target, self.app)
-        if result != 0:
+        if not self.try_action(target):
             raise AdapterError('UI action failed: ' + target)
 
     def try_action(self, target):
         """Wait for a control without sending a click until it is unique."""
-        result, _, _, _, _ = self.invoke(target, self.app)
-        if result == 20:
-            return False
-        if result != 0:
-            raise AdapterError('UI action failed: ' + target)
-        return True
+        deadline = time.monotonic() + self.timeout
+        while time.monotonic() < deadline:
+            result, _, _, _, _ = self.invoke(target, self.app)
+            if result == 32 and target != 'news':
+                # Driver guarantees this result was returned before any input.
+                self.dismiss_optional_news()
+                continue
+            if result == 20:
+                return False
+            if result != 0:
+                raise AdapterError('UI action failed: ' + target)
+            return True
+        raise AdapterError('News window repeatedly blocked UI action: ' + target)
 
     def state(self):
         result, _, _, _, flags = self.invoke('state', self.app)

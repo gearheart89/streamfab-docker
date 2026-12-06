@@ -13,6 +13,7 @@ class AdapterTests(unittest.TestCase):
     def setUp(self):
         self.ui = module.WineUI.__new__(module.WineUI)
         self.ui.app = '123'
+        self.ui.timeout = 90
         self.ui.invoke = Mock()
 
     def test_probe_distinguishes_absent_from_inspection_error(self):
@@ -63,6 +64,13 @@ class AdapterTests(unittest.TestCase):
         self.ui.probe.return_value = False
         self.assertTrue(self.ui.dismiss_optional_news())
         self.ui.probe.assert_called_once_with('news')
+
+    def test_action_retries_only_after_news_blocked_before_input(self):
+        self.ui.invoke.side_effect = [(32, 0, 0, 0, 0), (0, 0, 0, 0, 0)]
+        self.ui.dismiss_optional_news = Mock(return_value=True)
+        self.assertTrue(self.ui.try_action('storage'))
+        self.ui.dismiss_optional_news.assert_called_once_with()
+        self.assertEqual(self.ui.invoke.call_count, 2)
 
     def test_navigation_deadline_restarts_after_verified_progress(self):
         self.ui.timeout = 90
