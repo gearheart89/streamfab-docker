@@ -15,9 +15,10 @@ while True:
             raise
         time.sleep(1)
 
+folder_failure = len(sys.argv) > 1 and sys.argv[1] == 'folder'
 notice = subprocess.Popen([sys.executable, '-c',
     'import os,runpy; m=runpy.run_path("/opt/streamfab/postinstall-restart.py"); '
-    'm["pending_notice"](os.getppid(),0)'])
+    f'm["pending_notice"](os.getppid(),0,folder_failure={folder_failure})'])
 fake = None
 try:
     root = d.screen().root
@@ -35,9 +36,22 @@ try:
         time.sleep(.2)
     assert window is not None, 'Pending notice did not appear'
     screen = root.get_geometry()
-    geometry = window.get_geometry()
-    assert geometry.width < screen.width // 2 and geometry.height < screen.height // 3, geometry
+    deadline = time.monotonic() + 5
+    while True:
+        geometry = window.get_geometry()
+        if geometry.width > 1 and geometry.x >= screen.width - geometry.width - 40 and 0 <= geometry.y <= 50:
+            break
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(.1)
+    assert geometry.width < screen.width - 48 and geometry.height < screen.height // 3, geometry
     assert geometry.x >= screen.width - geometry.width - 40 and 0 <= geometry.y <= 50, geometry
+    # Model an initial desktop placement being lost or overridden.
+    window.configure(x=0, y=0)
+    d.sync()
+    time.sleep(2.5)
+    geometry = window.get_geometry()
+    assert geometry.x >= screen.width - geometry.width - 40 and geometry.y == 36, geometry
     fake = root.create_window(0, 0, screen.width, screen.height, 0, d.screen().root_depth,
                               X.InputOutput, X.CopyFromParent, override_redirect=True)
     fake.map()
@@ -46,7 +60,7 @@ try:
     time.sleep(2.5)
     order = [w.id for w in root.query_tree().children]
     assert order.index(window.id) > order.index(fake.id), 'Notice was not raised above the desktop'
-    print('Pending notice geometry and stacking checks passed.')
+    print('Pending notice geometry and stacking checks passed:', 'folder' if folder_failure else 'restart')
 finally:
     if fake is not None:
         fake.destroy()

@@ -81,6 +81,13 @@ def main():
         print('First-install storage settings verified.', flush=True)
         return 0
     except Exception as exc:
+        # A timed-out Wine launcher may still have a worker in flight. Signal
+        # cancellation before showing any warning so it cannot send late input.
+        canceled.set()
+        try:
+            (session / 'cancel').touch(mode=0o600, exist_ok=True)
+        except OSError:
+            print('Could not record setup cancellation.', file=sys.stderr, flush=True)
         print('First-install storage setup did not complete: ' + str(exc), file=sys.stderr, flush=True)
         if not postinstall.storage_setup_verified(prefix, require_option=False, allow_other_folders=True) and os.getppid() == parent:
             # Keep the notice process parented to this worker; it exits when the

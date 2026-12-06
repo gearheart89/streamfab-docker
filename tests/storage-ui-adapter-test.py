@@ -30,6 +30,34 @@ class AdapterTests(unittest.TestCase):
         self.ui.invoke.return_value = (30, 0, 0, 0, 0)
         with self.assertRaises(module.AdapterError): self.ui.action('save')
 
+    def test_launcher_can_stay_running_while_report_arrives(self):
+        self.ui.check = Mock()
+        self.ui.desktop = '1920x1080'
+        self.ui.directory = MagicMock()
+        self.ui.counter = 0
+        self.ui.launchers = []
+        process = Mock()
+        process.poll.return_value = None
+        (self.ui.directory / '1.txt').read_text.return_value = (
+            'result=24 hwnd=0000000000000000 count=0 major=0 state=0\n')
+        with patch.object(module.subprocess, 'Popen', return_value=process) as launch:
+            self.assertEqual(self.ui.invoke_fresh('find-app')[0], 24)
+        launch.assert_called_once()
+        process.wait.assert_not_called()
+
+    def test_fresh_action_timeout_does_not_launch_twice(self):
+        self.ui.check = Mock()
+        self.ui.desktop = '1920x1080'
+        self.ui.directory = MagicMock()
+        self.ui.counter = 0
+        self.ui.launch_driver = Mock()
+        (self.ui.directory / '1.txt').read_text.side_effect = OSError()
+        with patch.object(module.time, 'monotonic', side_effect=[0, 0, 66]), \
+             patch.object(module.time, 'sleep'):
+            with self.assertRaisesRegex(module.AdapterError, 'action outcome unknown'):
+                self.ui.invoke_fresh('temp', '123')
+        self.ui.launch_driver.assert_called_once()
+
     def test_cached_request_uses_atomic_request_and_matching_response(self):
         self.ui.check = Mock()
         self.ui.counter = 0

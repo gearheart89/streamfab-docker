@@ -106,6 +106,7 @@ jobs:
             sleep 1
           done
           docker exec -u app -e DISPLAY=:0 "$id" python3 /opt/test-notice.py
+          docker exec -u app -e DISPLAY=:0 "$id" python3 /opt/test-notice.py folder
       - name: Test maximized Wine window with recovery controller
         run: |
           set -eu

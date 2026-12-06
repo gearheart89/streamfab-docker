@@ -43,6 +43,20 @@ class WineUI:
         self.session_started = False
         self.session_unavailable = False
         self.session_launched = False
+        self.launchers = []
+
+    def launch_driver(self, action, app, report):
+        try:
+            # Wine's explorer launcher may stay alive while it hands off the
+            # executable. Its lifetime is not the completion signal: the
+            # uniquely named report (or session ready file) is.
+            self.launchers = [p for p in self.launchers if p.poll() is None]
+            self.launchers.append(subprocess.Popen(
+                ['wine', 'explorer', '/desktop=StreamFab,' + self.desktop,
+                 'Z:\\opt\\streamfab\\StreamFabStorageUI.exe', action, str(app), report],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        except OSError as exc:
+            raise AdapterError(f'could not launch UI driver for {action}: {type(exc).__name__}') from exc
 
     def close(self):
         # The Wine worker may outlive its launcher. Signal it explicitly.
@@ -63,15 +77,12 @@ class WineUI:
         wine_dir = 'Z:' + str(self.directory).replace('/', '\\')
         self.session_launched = True
         try:
-            subprocess.run(['wine', 'explorer', '/desktop=StreamFab,' + self.desktop,
-                            'Z:\\opt\\streamfab\\StreamFabStorageUI.exe', 'session',
-                            str(self.app), wine_dir], timeout=15, check=False,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except (OSError, subprocess.TimeoutExpired):
+            self.launch_driver('session', self.app, wine_dir)
+        except AdapterError:
             self.session_unavailable = True
             self.close()
             return False
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             self.check()
             if (self.directory / 'ready').is_file():
@@ -149,12 +160,7 @@ class WineUI:
                                                    text=True, timeout=10).strip()
             if not re.fullmatch(r'\d{3,5}x\d{3,5}', self.desktop):
                 raise AdapterError('desktop dimensions unavailable')
-        try:
-            subprocess.run(['wine', 'explorer', '/desktop=StreamFab,' + self.desktop,
-                            'Z:\\opt\\streamfab\\StreamFabStorageUI.exe', action, str(app), wine_report],
-                           timeout=15, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise AdapterError('could not launch UI driver') from exc
+        self.launch_driver(action, app, wine_report)
         deadline = time.monotonic() + 65
         while time.monotonic() < deadline:
             self.check()
@@ -170,7 +176,7 @@ class WineUI:
                 print(f'Storage setup: {action} result={result[0]}{state} elapsed={time.monotonic() - started:.1f}s', flush=True)
                 return result
             time.sleep(.2)
-        raise AdapterError('UI driver timed out')
+        raise AdapterError(f'UI driver timed out for {action}; action outcome unknown')
 
     def probe(self, target):
         result, _, _, _, _ = self.invoke('probe-' + target, self.app)

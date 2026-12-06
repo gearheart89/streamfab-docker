@@ -180,7 +180,13 @@ def pending_notice(parent, delay=600, folder_failure=False, installed_major=None
             if ancestor.id == xdisplay.screen().root.id:
                 break
             window = ancestor
-        window.configure(stack_mode=X.Above)
+        # The X desktop can be resized after Tk calculates its geometry, or
+        # the initial Tk move can be lost during Wine desktop startup. Anchor
+        # the actual top-level to the current screen on each raise.
+        screen = xdisplay.screen().root.get_geometry()
+        geometry = window.get_geometry()
+        window.configure(x=max(0, screen.width - geometry.width - 24), y=36,
+                         stack_mode=X.Above)
         xdisplay.flush()
         root.after(1000, raise_notice)
     if folder_failure:
