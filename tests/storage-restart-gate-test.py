@@ -14,6 +14,19 @@ verifier = root / 'rootfs/storage-setup-verify.py'
 
 
 class RestartGateTest(unittest.TestCase):
+    def test_restart_readiness_is_independent_of_ram_option(self):
+        for setting in ('true', 'false'):
+            with self.subTest(setting=setting), \
+                 patch.dict(os.environ, {'STREAMFAB_RAM_PATCH': setting}), \
+                 patch.object(module, 'installed_app_running', return_value=True), \
+                 patch.object(module, 'storage_setup_completed', return_value=True):
+                self.assertTrue(module.restart_ready(Path('unused')))
+            with self.subTest(setting=setting, setup='incomplete'), \
+                 patch.dict(os.environ, {'STREAMFAB_RAM_PATCH': setting}), \
+                 patch.object(module, 'installed_app_running', return_value=True), \
+                 patch.object(module, 'storage_setup_completed', return_value=False):
+                self.assertFalse(module.restart_ready(Path('unused')))
+
     def test_gate_requires_all_three_values(self):
         good = ('[General]\nDVDFabTmpDir=E:/StreamFab\n'
                 'DRMDownloaderOutputPath=D:/Downloads\nOpenFolderAfterFinish=false\n')

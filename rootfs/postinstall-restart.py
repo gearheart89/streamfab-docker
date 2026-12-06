@@ -216,15 +216,18 @@ def read_installed_major_after_start(prefix, parent, delay=45):
     return None
 
 
+def restart_ready(prefix):
+    return installed_app_running() and storage_setup_completed(prefix)
+
+
 def main():
     parent = int(sys.argv[1])
     prefix = Path(os.environ['WINEPREFIX'])
     marker = prefix / '.streamfab-compat' / 'postinstall-restart-requested'
-    cef = prefix / 'drive_c/Program Files/DVDFab/StreamFab/libcef.dll'
     if marker.exists():
         return
     while os.getppid() == parent:
-        if cef.is_file() and installed_app_running() and storage_setup_completed(prefix):
+        if restart_ready(prefix):
             break
         time.sleep(2)
     else:

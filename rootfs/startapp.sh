@@ -120,8 +120,7 @@ if [ -z "$app_path" ]; then
        [ ! -L "$WINEPREFIX/.streamfab-compat/storage-setup-pending" ]; then
         ( set -C; : > "$WINEPREFIX/.streamfab-compat/storage-setup-pending" ) || idle 'Could not record first-install setup state.'
     fi
-    if [ "${STREAMFAB_POSTINSTALL_RESTART:-}" = true ] &&
-       [ "${STREAMFAB_MEMORY_DEFERRED:-}" = 1 ]; then
+    if [ "${STREAMFAB_POSTINSTALL_RESTART:-}" = true ]; then
         python3 /opt/streamfab/postinstall-restart.py --pending "$$" &
     fi
     installer=${STREAMFAB_INSTALLER:-/installers/streamfab_x64_7060.exe}
@@ -136,8 +135,7 @@ if [ -z "$app_path" ]; then
     echo 'Opening the StreamFab installer in the browser desktop.'
     echo 'Use the default installation folder; complete installation in the browser.'
     restart_watcher=
-    if [ "${STREAMFAB_POSTINSTALL_RESTART:-}" = true ] &&
-       [ "${STREAMFAB_MEMORY_DEFERRED:-}" = 1 ]; then
+    if [ "${STREAMFAB_POSTINSTALL_RESTART:-}" = true ]; then
         python3 /opt/streamfab/postinstall-restart.py "$$" &
         restart_watcher=$!
     fi
