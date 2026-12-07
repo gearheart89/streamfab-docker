@@ -80,6 +80,21 @@ jobs:
           docker run --rm --network none --entrypoint /bin/sh -v "$PWD/tests/fetch-installer.sh:/tmp/test.sh:ro" streamfab:ci /tmp/test.sh
           docker run --rm --entrypoint python3 -v "$PWD/rootfs/updater-compat.py:/opt/compat.py:ro" -v "$PWD/tests/updater-switch-check.py:/opt/test.py:ro" streamfab:ci /opt/test.py
           docker run --rm --entrypoint python3 -v "$PWD/tests/postinstall-linux-integration.py:/opt/test-postinstall.py:ro" streamfab:ci /opt/test-postinstall.py
+          docker run --rm --entrypoint python3 -v "$PWD:/repo:ro" streamfab:ci /repo/tests/vnc-input-gate-test.py
+          docker run --rm --network none --entrypoint /bin/sh \
+            -v "$PWD/rootfs/vnc-input-gate.py:/work/vnc-input-gate.py:ro" \
+            -v "$PWD/tests/vnc-input-gate-integration.py:/work/test.py:ro" streamfab:ci -c '
+              /opt/base/bin/Xvnc :4 -SecurityTypes None -localhost -rfbport=5994 -geometry 800x600 -AllowOverride=desktop,AcceptPointerEvents,AcceptKeyEvents,SendCutText,AcceptCutText,SendPrimary,SetPrimary >/tmp/gate-xvnc.log 2>&1 &
+              sleep 2
+              DISPLAY=:4 python3 /work/test.py || { cat /tmp/gate-xvnc.log; exit 1; }
+            '
+          docker run --rm --network none --entrypoint /bin/sh \
+            -v "$PWD/rootfs/vnc-input-gate.py:/work/vnc-input-gate.py:ro" \
+            -v "$PWD/tests/vnc-input-events-integration.py:/work/events.py:ro" streamfab:ci -c '
+              /opt/base/bin/Xvnc :4 -SecurityTypes None -localhost -rfbport=5994 -geometry 800x600 -AllowOverride=desktop,AcceptPointerEvents,AcceptKeyEvents,SendCutText,AcceptCutText,SendPrimary,SetPrimary >/tmp/gate-xvnc.log 2>&1 &
+              sleep 2
+              DISPLAY=:4 python3 /work/events.py || { cat /tmp/gate-xvnc.log; exit 1; }
+            '
       - name: Test Docker restart policy with the real supervisor
         if: ${{ !inputs.maximize_only }}
         run: |

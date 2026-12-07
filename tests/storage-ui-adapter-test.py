@@ -112,6 +112,106 @@ class AdapterTests(unittest.TestCase):
         with patch.object(module.os, 'replace'):
             self.assertEqual(self.ui.invoke_cached('probe-temp')[0], 50)
 
+    def test_cached_state_preserves_flags(self):
+        self.ui.check = Mock()
+        self.ui.counter = 0
+        self.ui.directory = MagicMock()
+        (self.ui.directory / 'response-1').read_text.return_value = (
+            'result=0 rebuilt=0 nodes=0 reason=0 state=192\n')
+        with patch.object(module.os, 'replace'):
+            self.assertEqual(self.ui.invoke_cached('state')[4], 192)
+
+    def test_combined_clean_scan_only_used_with_input_gate(self):
+        self.ui.check = Mock()
+        self.ui.probe = Mock(return_value=True)
+        self.ui.clean_scan = True
+        self.ui.input_locked = lambda: True
+        self.assertTrue(self.ui.page_is_clean())
+        self.ui.probe.assert_not_called()
+        self.assertIsNone(self.ui.clean_scan)
+        self.ui.clean_scan = True
+        self.ui.input_locked = lambda: False
+        self.assertFalse(self.ui.page_is_clean())
+        self.ui.probe.assert_called_once_with('save')
+
+    def test_combined_scan_rejects_pending_changes(self):
+        self.ui.check = Mock()
+        self.ui.probe = Mock()
+        self.ui.clean_scan = False
+        self.ui.input_locked = lambda: True
+        self.assertFalse(self.ui.page_is_clean())
+        self.ui.probe.assert_not_called()
+
+    def test_other_action_invalidates_combined_scan(self):
+        self.ui.check = Mock()
+        self.ui.clean_scan = True
+        self.ui.input_locked = lambda: True
+        self.ui.invoke_fresh = Mock(return_value=(20, 0, 0, 0, 0))
+        self.ui.invoke = module.WineUI.invoke.__get__(self.ui)
+        self.ui.invoke('probe-picker', '123')
+        self.assertIsNone(self.ui.clean_scan)
+        self.ui.probe = Mock(return_value=True)
+        self.assertFalse(self.ui.page_is_clean())
+        self.ui.probe.assert_called_once_with('save')
+
+    def test_combined_scan_parses_clean_and_dirty(self):
+        self.ui.check = Mock()
+        self.ui.input_locked = lambda: True
+        self.ui.counter = 0
+        self.ui.directory = MagicMock()
+        (self.ui.directory / 'response-1').read_text.side_effect = [
+            'result=0 rebuilt=1 nodes=99 reason=0 state=0 clean=1\n',
+            'result=0 rebuilt=1 nodes=107 reason=0 state=0 clean=0\n']
+        with patch.object(module.os, 'replace'):
+            self.ui.invoke_cached('probe-temp')
+            self.assertIs(self.ui.clean_scan, True)
+            self.ui.invoke_cached('probe-temp')
+            self.assertIs(self.ui.clean_scan, False)
+
+    def test_account_cache_miss_falls_back_before_input(self):
+        self.ui.check = Mock()
+        self.ui.start_session = Mock(return_value=True)
+        self.ui.invoke_cached = Mock(return_value=(50, 0, 0, 0, 0))
+        self.ui.invoke_fresh = Mock(return_value=(0, 0, 0, 0, 0))
+        self.ui.close = Mock()
+        self.ui.invoke = module.WineUI.invoke.__get__(self.ui)
+        self.assertEqual(self.ui.invoke('account', '123')[0], 0)
+        self.ui.invoke_fresh.assert_called_once_with('account', '123')
+
+    def test_account_uncertain_click_is_not_retried(self):
+        self.ui.check = Mock()
+        self.ui.start_session = Mock(return_value=True)
+        self.ui.invoke_cached = Mock(side_effect=module.AdapterError('outcome unknown'))
+        self.ui.invoke_fresh = Mock()
+        self.ui.invoke = module.WineUI.invoke.__get__(self.ui)
+        with self.assertRaises(module.AdapterError):
+            self.ui.invoke('account', '123')
+        self.ui.invoke_fresh.assert_not_called()
+
+    def test_prompt_cache_miss_falls_back_without_input(self):
+        for action in ('trial', 'license'):
+            with self.subTest(action=action):
+                self.ui.check = Mock()
+                self.ui.start_session = Mock(return_value=True)
+                self.ui.invoke_cached = Mock(return_value=(50, 0, 0, 0, 0))
+                self.ui.invoke_fresh = Mock(return_value=(0, 0, 0, 0, 0))
+                self.ui.close = Mock()
+                self.ui.invoke = module.WineUI.invoke.__get__(self.ui)
+                self.assertEqual(self.ui.invoke(action, '123')[0], 0)
+                self.ui.invoke_fresh.assert_called_once_with(action, '123')
+
+    def test_uncertain_prompt_action_is_not_retried(self):
+        for action in ('trial', 'license'):
+            with self.subTest(action=action):
+                self.ui.check = Mock()
+                self.ui.start_session = Mock(return_value=True)
+                self.ui.invoke_cached = Mock(side_effect=module.AdapterError('outcome unknown'))
+                self.ui.invoke_fresh = Mock()
+                self.ui.invoke = module.WineUI.invoke.__get__(self.ui)
+                with self.assertRaises(module.AdapterError):
+                    self.ui.invoke(action, '123')
+                self.ui.invoke_fresh.assert_not_called()
+
     def test_closing_a_starting_session_signals_worker(self):
         self.ui.session_launched = True
         self.ui.session_started = False

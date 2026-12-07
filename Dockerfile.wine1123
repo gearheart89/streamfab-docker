@@ -44,7 +44,8 @@ RUN add-pkg wget gnupg \
        wine-devel-amd64=11.23~noble-1 wine-devel-i386:i386=11.23~noble-1 \
     && rm -rf /var/lib/apt/lists/*
 
-ENV PATH="/opt/wine-devel/bin:${PATH}"
+ENV PATH="/opt/wine-devel/bin:${PATH}" \
+    XVNC_SERVER_CUSTOM_PARAMS="-AllowOverride=desktop,AcceptKeyEvents,AcceptPointerEvents,SendCutText,AcceptCutText,SendPrimary,SetPrimary"
 RUN add-pkg libegl1 libegl-mesa0 libxi6 libxi6:i386 libxcomposite1 libxdamage1 python3-tk python3-xlib
 
 # Preserve the installed Wine DLLs and select the tested replacements before
@@ -79,6 +80,7 @@ COPY rootfs/recovery-panel.py /opt/streamfab/recovery-panel.py
 COPY rootfs/postinstall-restart.py /opt/streamfab/postinstall-restart.py
 COPY rootfs/storage-setup-verify.py /opt/streamfab/storage-setup-verify.py
 COPY rootfs/storage-setup-flow.py rootfs/storage-ui-adapter.py rootfs/storage-setup-firstboot.py rootfs/storage-setup-notice.py /opt/streamfab/
+COPY rootfs/vnc-input-gate.py /opt/streamfab/vnc-input-gate.py
 COPY --chmod=755 rootfs/recovery-panel-run.sh /etc/services.d/recovery-panel/run
 RUN touch /etc/services.d/recovery-panel/openbox.dep \
     /etc/services.d/recovery-panel/respawn /etc/services.d/gui/recovery-panel.dep

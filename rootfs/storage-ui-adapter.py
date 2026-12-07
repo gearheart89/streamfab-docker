@@ -29,11 +29,13 @@ class SavedSettings:
 
 class WineUI:
     """Actions return only after the next observable state, or fail closed."""
-    def __init__(self, prefix, cancelled, timeout=90, progress=None):
+    def __init__(self, prefix, cancelled, timeout=90, progress=None, input_locked=None):
         self.prefix = Path(prefix)
         self.cancelled = cancelled
         self.timeout = timeout
         self.progress = progress
+        self.input_locked = input_locked or (lambda: False)
+        self.clean_scan = None
         self.directory = Path(tempfile.mkdtemp(prefix='streamfab-ui-', dir='/tmp'))
         self.counter = 0
         self.app = None
@@ -118,12 +120,17 @@ class WineUI:
                 time.sleep(.1)
                 continue
             match = re.fullmatch(r'result=(\d+) rebuilt=(\d+) nodes=(\d+)'
-                                 r'(?: reason=(\d+))?\s*', text)
+                                 r'(?: reason=(\d+))?(?: state=(\d+))?(?: clean=(-?\d+))?\s*', text)
             if match:
                 result, rebuilt, nodes = map(int, match.groups()[:3])
                 detail = f' reason={match.group(4)}' if match.group(4) is not None else ''
                 print(f'Storage setup: {action} result={result} cache_rebuilt={rebuilt} nodes={nodes}{detail} elapsed={time.monotonic() - started:.1f}s', flush=True)
-                return result, 0, 0, 0, 0
+                flags = int(match.group(5) or 0)
+                if action == 'probe-temp':
+                    clean = int(match.group(6) or -1)
+                    self.clean_scan = bool(clean) if (result == 0 and rebuilt and clean in (0, 1)
+                                                      and getattr(self, 'input_locked', lambda: False)()) else None
+                return result, 0, 0, 0, flags
             raise AdapterError('invalid cached UI response')
         # A click may already have been queued. Never retry an unacknowledged
         # request through another process.
@@ -135,7 +142,9 @@ class WineUI:
 
     def invoke(self, action, app='0'):
         self.check()
-        cached_actions = ('probe-temp', 'temp', 'output', 'disable-folder', 'save')
+        if action != 'probe-temp':
+            self.clean_scan = None
+        cached_actions = ('state', 'trial', 'license', 'account', 'probe-account', 'probe-temp', 'temp', 'output', 'disable-folder', 'save')
         if action == 'probe-save' and getattr(self, 'cached_save_used', False):
             cached_actions += ('probe-save',)
         if (action in cached_actions and
@@ -317,6 +326,12 @@ class WineUI:
         raise AdapterError('StreamFab setup screens did not become ready')
 
     def page_is_clean(self):
+        self.check()
+        combined = getattr(self, 'clean_scan', None)
+        self.clean_scan = None
+        if combined is not None and getattr(self, 'input_locked', lambda: False)():
+            print(f'Storage setup: clean-page combined-scan clean={int(combined)}', flush=True)
+            return combined
         return not self.probe('save')
 
     def select_directory(self, key, value):

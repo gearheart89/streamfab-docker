@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Display a cancelable first-install setup notice; print CANCEL on request.
+"""Display an informational first-install setup notice.
 
 The caller owns this process and must terminate it when setup finishes. This
 notice never grabs keyboard or mouse input.
@@ -23,7 +23,7 @@ def main():
     frame.pack(fill='both', expand=True)
     tk.Label(frame, bg='#fff7df', justify='left', text=(
         'Automated StreamFab setup is proceeding.\n'
-        'Please do not click or type until setup finishes.')).pack()
+        'Keyboard and mouse input are temporarily disabled.')).pack()
     descriptions = (
         'Checking destinations', 'Preparing StreamFab',
         'Checking News window', 'Opening settings',
@@ -50,11 +50,6 @@ def main():
                 pass
         root.after(1000, update_progress)
 
-    def cancel():
-        print('CANCEL', flush=True)
-        root.destroy()
-
-    tk.Button(frame, text='Cancel automatic setup', command=cancel).pack(pady=(10, 0))
     root.update_idletasks()
     root.geometry(f'+{max(0, root.winfo_screenwidth() - root.winfo_reqwidth() - 24)}+36')
     xdisplay = display.Display()

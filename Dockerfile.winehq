@@ -31,7 +31,8 @@ RUN add-pkg wget gnupg \
     && wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key \
     && wget -qO /etc/apt/sources.list.d/winehq-noble.sources https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources \
     && add-pkg winehq-stable wine-stable-i386:i386
-ENV PATH="/opt/wine-stable/bin:${PATH}"
+ENV PATH="/opt/wine-stable/bin:${PATH}" \
+    XVNC_SERVER_CUSTOM_PARAMS="-AllowOverride=desktop,AcceptKeyEvents,AcceptPointerEvents,SendCutText,AcceptCutText,SendPrimary,SetPrimary"
 RUN add-pkg libegl1 libegl-mesa0 python3-tk python3-xlib
 COPY --from=x11-flush-builder /opt/streamfab /opt/streamfab
 COPY --chmod=755 rootfs/startapp.sh /startapp.sh
@@ -44,6 +45,7 @@ COPY rootfs/recovery-panel.py /opt/streamfab/recovery-panel.py
 COPY rootfs/postinstall-restart.py /opt/streamfab/postinstall-restart.py
 COPY rootfs/storage-setup-verify.py /opt/streamfab/storage-setup-verify.py
 COPY rootfs/storage-setup-flow.py rootfs/storage-ui-adapter.py rootfs/storage-setup-firstboot.py rootfs/storage-setup-notice.py /opt/streamfab/
+COPY rootfs/vnc-input-gate.py /opt/streamfab/vnc-input-gate.py
 COPY --chmod=755 rootfs/recovery-panel-run.sh /etc/services.d/recovery-panel/run
 RUN touch /etc/services.d/recovery-panel/openbox.dep \
     /etc/services.d/recovery-panel/respawn /etc/services.d/gui/recovery-panel.dep

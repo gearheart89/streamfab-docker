@@ -30,6 +30,31 @@ enum {
 };
 
 typedef struct {
+    IUIAutomationElement *account, *parent;
+    IUIAutomationElement *trial, *trial_parent;
+    IUIAutomationElement *unauthorized, *unauthorized_parent, *start, *start_parent;
+    HWND trial_window, license_window;
+    HWND app;
+    DWORD pid;
+} NavigationCache;
+
+static void navigation_clear(NavigationCache *c)
+{
+    if (c->account) IUIAutomationElement_Release(c->account);
+    if (c->parent) IUIAutomationElement_Release(c->parent);
+    if (c->trial) IUIAutomationElement_Release(c->trial);
+    if (c->trial_parent) IUIAutomationElement_Release(c->trial_parent);
+    if (c->unauthorized) IUIAutomationElement_Release(c->unauthorized);
+    if (c->unauthorized_parent) IUIAutomationElement_Release(c->unauthorized_parent);
+    if (c->start) IUIAutomationElement_Release(c->start);
+    if (c->start_parent) IUIAutomationElement_Release(c->start_parent);
+    c->account = c->parent = NULL;
+    c->trial = c->trial_parent = NULL;
+    c->unauthorized = c->unauthorized_parent = c->start = c->start_parent = NULL;
+    c->trial_window = c->license_window = NULL;
+}
+
+typedef struct {
     HWND app;
     DWORD pid;
     IUIAutomation *uia;
@@ -37,9 +62,17 @@ typedef struct {
     ULONGLONG deadline;
     unsigned nodes, counts[6], license_count, news_count, other_windows;
     BOOL incomplete, popup_only;
+    HWND current_window;
+    IUIAutomationElement *stack[25], *account, *account_parent;
+    IUIAutomationElement *trial, *trial_parent;
+    IUIAutomationElement *unauthorized, *unauthorized_parent, *start, *start_parent;
+    HWND trial_window, license_window;
 } StateSearch;
 
-typedef struct { unsigned unauthorized, start; } LicenseWindow;
+typedef struct {
+    unsigned unauthorized, start;
+    IUIAutomationElement *unauthorized_element, *unauthorized_parent, *start_element, *start_parent;
+} LicenseWindow;
 
 static void state_tree(StateSearch *s, IUIAutomationElement *element, unsigned depth, LicenseWindow *license)
 {
@@ -49,17 +82,42 @@ static void state_tree(StateSearch *s, IUIAutomationElement *element, unsigned d
         s->incomplete = TRUE; return;
     }
     s->nodes++;
+    s->stack[depth] = element;
     if (FAILED(IUIAutomationElement_get_CurrentControlType(element, &type))) { s->incomplete = TRUE; return; }
     if (type == 50000 || type == 50004 || type == 50013 || type == 50020) {
         if (FAILED(IUIAutomationElement_get_CurrentName(element, &name))) { s->incomplete = TRUE; return; }
         if (name) {
-            if (type == 50000 && !_wcsicmp(name, L"Start Free Trial")) s->counts[0]++;
+            if (type == 50000 && !_wcsicmp(name, L"Start Free Trial")) {
+                s->counts[0]++;
+                if (s->counts[0] == 1 && depth > 0) {
+                    s->trial = element; IUIAutomationElement_AddRef(element);
+                    s->trial_parent = s->stack[depth - 1]; IUIAutomationElement_AddRef(s->trial_parent);
+                    s->trial_window = s->current_window;
+                }
+            }
             else if (type == 50004 && !_wcsicmp(name, L"Temp Directory")) s->counts[1]++;
             else if (type == 50013 && !_wcsicmp(name, L"Downloads and storage")) s->counts[2]++;
             else if (type == 50000 && !_wcsicmp(name, L"Settings")) s->counts[3]++;
-            else if (type == 50020 && !_wcsicmp(name, L"My Account")) s->counts[4]++;
-            else if (license && type == 50020 && !_wcsicmp(name, L"Unauthorized")) license->unauthorized++;
-            else if (license && type == 50000 && !_wcsicmp(name, L"Start StreamFab")) license->start++;
+            else if (type == 50020 && !_wcsicmp(name, L"My Account")) {
+                s->counts[4]++;
+                if (s->counts[4] == 1 && s->current_window == s->app && depth > 0) {
+                    s->account = element; IUIAutomationElement_AddRef(element);
+                    s->account_parent = s->stack[depth - 1]; IUIAutomationElement_AddRef(s->account_parent);
+                }
+            }
+            else if (license && type == 50020 && !_wcsicmp(name, L"Unauthorized")) {
+                license->unauthorized++;
+                if (license->unauthorized == 1 && depth) {
+                    license->unauthorized_element = element; IUIAutomationElement_AddRef(element);
+                    license->unauthorized_parent = s->stack[depth - 1]; IUIAutomationElement_AddRef(license->unauthorized_parent);
+                }
+            } else if (license && type == 50000 && !_wcsicmp(name, L"Start StreamFab")) {
+                license->start++;
+                if (license->start == 1 && depth) {
+                    license->start_element = element; IUIAutomationElement_AddRef(element);
+                    license->start_parent = s->stack[depth - 1]; IUIAutomationElement_AddRef(license->start_parent);
+                }
+            }
         }
         SysFreeString(name);
     }
@@ -95,19 +153,35 @@ static BOOL CALLBACK collect_state(HWND window, LPARAM param)
         return TRUE;
     }
     if (SUCCEEDED(IUIAutomation_ElementFromHandle(s->uia, window, &element)) && element) {
+        s->current_window = window;
         state_tree(s, element, 0, GetWindow(window, GW_OWNER) == s->app ? &license : NULL);
         IUIAutomationElement_Release(element);
         if (license.unauthorized && license.start) {
             if (license.unauthorized != 1 || license.start != 1) s->incomplete = TRUE;
-            else s->license_count++;
+            else {
+                s->license_count++;
+                if (s->license_count == 1) {
+                    s->license_window = window;
+                    s->unauthorized = license.unauthorized_element; license.unauthorized_element = NULL;
+                    s->unauthorized_parent = license.unauthorized_parent; license.unauthorized_parent = NULL;
+                    s->start = license.start_element; license.start_element = NULL;
+                    s->start_parent = license.start_parent; license.start_parent = NULL;
+                }
+            }
         }
+        if (license.unauthorized_element) IUIAutomationElement_Release(license.unauthorized_element);
+        if (license.unauthorized_parent) IUIAutomationElement_Release(license.unauthorized_parent);
+        if (license.start_element) IUIAutomationElement_Release(license.start_element);
+        if (license.start_parent) IUIAutomationElement_Release(license.start_parent);
     } else s->incomplete = TRUE;
     return TRUE;
 }
 
-static int read_state(HWND app)
+static int read_state(HWND app, NavigationCache *nav)
 {
     StateSearch s = {0}; HRESULT hr; unsigned i;
+    discovered_state = 0;
+    if (nav) navigation_clear(nav);
     s.app = app; GetWindowThreadProcessId(app, &s.pid);
     if (!s.pid || FAILED(CoInitializeEx(NULL, COINIT_MULTITHREADED))) return 4;
     hr = CoCreateInstance(&CLSID_CUIAutomation, NULL, CLSCTX_INPROC_SERVER,
@@ -142,8 +216,31 @@ static int read_state(HWND app)
     if (s.counts[3]) discovered_state |= STATE_SETTINGS;
     if (s.counts[4]) discovered_state |= STATE_ACCOUNT;
     if (IsWindowVisible(app) && IsWindowEnabled(app)) discovered_state |= STATE_READY;
+    if (nav && s.counts[4] == 1 && s.account && s.account_parent) {
+        nav->account = s.account; nav->parent = s.account_parent;
+        nav->app = app; nav->pid = s.pid;
+        s.account = s.account_parent = NULL;
+    }
+    if (nav && s.counts[0] == 1 && s.trial && s.trial_parent) {
+        nav->trial = s.trial; nav->trial_parent = s.trial_parent; nav->trial_window = s.trial_window;
+        nav->app = app; nav->pid = s.pid; s.trial = s.trial_parent = NULL;
+    }
+    if (nav && s.license_count == 1 && s.unauthorized && s.unauthorized_parent && s.start && s.start_parent) {
+        nav->unauthorized = s.unauthorized; nav->unauthorized_parent = s.unauthorized_parent;
+        nav->start = s.start; nav->start_parent = s.start_parent; nav->license_window = s.license_window;
+        nav->app = app; nav->pid = s.pid;
+        s.unauthorized = s.unauthorized_parent = s.start = s.start_parent = NULL;
+    }
     hr = 0;
 done:
+    if (s.account) IUIAutomationElement_Release(s.account);
+    if (s.account_parent) IUIAutomationElement_Release(s.account_parent);
+    if (s.trial) IUIAutomationElement_Release(s.trial);
+    if (s.trial_parent) IUIAutomationElement_Release(s.trial_parent);
+    if (s.unauthorized) IUIAutomationElement_Release(s.unauthorized);
+    if (s.unauthorized_parent) IUIAutomationElement_Release(s.unauthorized_parent);
+    if (s.start) IUIAutomationElement_Release(s.start);
+    if (s.start_parent) IUIAutomationElement_Release(s.start_parent);
     if (s.condition) IUIAutomationCondition_Release(s.condition);
     if (s.uia) IUIAutomation_Release(s.uia);
     CoUninitialize();
@@ -691,9 +788,101 @@ static int cached_save(StorageCache *c, BOOL probe)
     return 0;
 }
 
+/* Account is retained only from a complete unique state scan. Rewalk its
+ * parent and check the live rectangle and window before sending input. */
+static int cached_account(StorageCache *c, NavigationCache *nav, BOOL probe)
+{
+    Search s = {0}; DWORD pid = 0, hit_pid = 0; RECT original, refreshed, bounds;
+    CONTROLTYPEID type = 0; BSTR name = NULL; HWND hit; POINT point;
+    GetWindowThreadProcessId(c->app, &pid);
+    if (!pid || pid != c->pid || pid != nav->pid || nav->app != c->app ||
+        !IsWindowVisible(c->app) || !IsWindowEnabled(c->app) || !nav->account || !nav->parent)
+        return cache_miss(40);
+    if (FAILED(IUIAutomationElement_get_CurrentControlType(nav->account, &type)) || type != 50020 ||
+        FAILED(IUIAutomationElement_get_CurrentName(nav->account, &name))) {
+        SysFreeString(name); return cache_miss(41);
+    }
+    if (!name || _wcsicmp(name, L"My Account")) { SysFreeString(name); return cache_miss(41); }
+    SysFreeString(name);
+    if (FAILED(IUIAutomationElement_get_CurrentBoundingRectangle(nav->account, &original)) ||
+        original.right <= original.left || original.bottom <= original.top) return cache_miss(42);
+    s.label = L"My Account"; s.type = 50020; s.app = c->app; s.uia = c->uia;
+    s.condition = c->all; s.deadline = GetTickCount64() + 40000;
+    search_tree(&s, c->app, nav->parent, 0);
+    if (s.incomplete || s.matches != 1 || !EqualRect(&s.rect, &original) ||
+        FAILED(IUIAutomationElement_get_CurrentBoundingRectangle(nav->account, &refreshed)) ||
+        !EqualRect(&original, &refreshed) || !GetWindowRect(c->app, &bounds)) return cache_miss(43);
+    point.x = (original.left + original.right) / 2; point.y = (original.top + original.bottom) / 2;
+    if (!PtInRect(&bounds, point)) return cache_miss(44);
+    hit = WindowFromPoint(point);
+    if (hit) GetWindowThreadProcessId(hit, &hit_pid);
+    if (!hit || hit_pid != pid || GetAncestor(hit, GA_ROOT) != c->app || !IsWindowEnabled(hit)) return cache_miss(45);
+    if (probe) return 0;
+    if (!ScreenToClient(hit, &point)) return cache_miss(46);
+    if (setup_canceled()) return 30;
+    if (!PostMessageW(hit, WM_MOUSEMOVE, 0, MAKELPARAM(point.x, point.y)) ||
+        !PostMessageW(hit, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(point.x, point.y)) ||
+        !PostMessageW(hit, WM_LBUTTONUP, 0, MAKELPARAM(point.x, point.y))) return 9;
+    return 0;
+}
+
+static BOOL validate_prompt_element(StorageCache *c, HWND window, IUIAutomationElement *element,
+                                    IUIAutomationElement *parent, const WCHAR *label,
+                                    CONTROLTYPEID wanted_type, RECT *rect)
+{
+    Search s = {0}; CONTROLTYPEID type = 0; BSTR name = NULL; RECT refreshed;
+    if (!element || !parent || FAILED(IUIAutomationElement_get_CurrentControlType(element, &type)) ||
+        type != wanted_type || FAILED(IUIAutomationElement_get_CurrentName(element, &name))) {
+        SysFreeString(name); return FALSE;
+    }
+    if (!name || _wcsicmp(name, label)) { SysFreeString(name); return FALSE; }
+    SysFreeString(name);
+    if (FAILED(IUIAutomationElement_get_CurrentBoundingRectangle(element, rect)) ||
+        rect->right <= rect->left || rect->bottom <= rect->top) return FALSE;
+    s.label = label; s.type = wanted_type; s.app = c->app; s.uia = c->uia;
+    s.condition = c->all; s.deadline = GetTickCount64() + 40000;
+    search_tree(&s, window, parent, 0);
+    return !s.incomplete && s.matches == 1 && EqualRect(&s.rect, rect) &&
+           SUCCEEDED(IUIAutomationElement_get_CurrentBoundingRectangle(element, &refreshed)) &&
+           EqualRect(rect, &refreshed);
+}
+
+static int cached_prompt(StorageCache *c, NavigationCache *nav, BOOL license)
+{
+    HWND window = license ? nav->license_window : nav->trial_window, hit;
+    DWORD pid = 0, window_pid = 0, hit_pid = 0; WCHAR cls[128]; RECT first, second, bounds; POINT point;
+    GetWindowThreadProcessId(c->app, &pid);
+    if (window) GetWindowThreadProcessId(window, &window_pid);
+    if (!pid || pid != c->pid || pid != nav->pid || nav->app != c->app || window_pid != pid ||
+        !window || !IsWindowVisible(window) || !IsWindowEnabled(window) ||
+        !GetClassNameW(window, cls, 128) || wcsncmp(cls, L"Qt", 2) || !wcsstr(cls, L"QWindow"))
+        return cache_miss(60);
+    if (license) {
+        if (GetWindow(window, GW_OWNER) != c->app ||
+            !validate_prompt_element(c, window, nav->unauthorized, nav->unauthorized_parent, L"Unauthorized", 50020, &first) ||
+            !validate_prompt_element(c, window, nav->start, nav->start_parent, L"Start StreamFab", 50000, &second))
+            return cache_miss(61);
+        if (setup_canceled()) return 30;
+        return PostMessageW(window, WM_CLOSE, 0, 0) ? 0 : 9;
+    }
+    if (!validate_prompt_element(c, window, nav->trial, nav->trial_parent, L"Start Free Trial", 50000, &first) ||
+        !GetWindowRect(window, &bounds)) return cache_miss(62);
+    point.x = (first.left + first.right) / 2; point.y = (first.top + first.bottom) / 2;
+    if (!PtInRect(&bounds, point)) return cache_miss(63);
+    hit = WindowFromPoint(point);
+    if (hit) GetWindowThreadProcessId(hit, &hit_pid);
+    if (!hit || hit_pid != pid || GetAncestor(hit, GA_ROOT) != window || !IsWindowEnabled(hit)) return cache_miss(64);
+    if (!ScreenToClient(hit, &point)) return cache_miss(65);
+    if (setup_canceled()) return 30;
+    if (!PostMessageW(hit, WM_MOUSEMOVE, 0, MAKELPARAM(point.x, point.y)) ||
+        !PostMessageW(hit, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(point.x, point.y)) ||
+        !PostMessageW(hit, WM_LBUTTONUP, 0, MAKELPARAM(point.x, point.y))) return 9;
+    return 0;
+}
+
 static int storage_session(HWND app, const WCHAR *dir)
 {
-    StorageCache c = {0}; WCHAR req[32768], quit[32768], ready[32768], response[32768], temporary[32768];
+    StorageCache c = {0}; NavigationCache nav = {0}; WCHAR req[32768], quit[32768], ready[32768], response[32768], temporary[32768];
     unsigned id = 0, last = 0; WCHAR command[64]; FILE *f; HRESULT hr;
     if (_snwprintf(req, 32768, L"%ls\\request", dir) < 0 ||
         _snwprintf(quit, 32768, L"%ls\\quit", dir) < 0 ||
@@ -716,6 +905,18 @@ static int storage_session(HWND app, const WCHAR *dir)
         fclose(f);
         if (!id || id <= last) { Sleep(100); continue; }
         last = id;
+        if (!wcscmp(command, L"state")) {
+            result = read_state(app, &nav);
+            goto respond;
+        }
+        if (!wcscmp(command, L"account") || !wcscmp(command, L"probe-account")) {
+            result = cached_account(&c, &nav, !wcscmp(command, L"probe-account"));
+            goto respond;
+        }
+        if (!wcscmp(command, L"trial") || !wcscmp(command, L"license")) {
+            result = cached_prompt(&c, &nav, !wcscmp(command, L"license"));
+            goto respond;
+        }
         if (!wcscmp(command, L"prime-save")) {
             result = cache_rebuild(&c); rebuilt = 1;
             if (!result) result = c.save_count ? cached_save(&c, TRUE) : 20;
@@ -747,11 +948,13 @@ respond:
             _snwprintf(temporary, 32768, L"%ls\\response-%u.tmp", dir, id) < 0) break;
         f = _wfopen(temporary, L"w");
         if (!f) break;
-        fprintf(f, "result=%d rebuilt=%d nodes=%u reason=%u\n", result, rebuilt, c.nodes, cache_reason);
+        fprintf(f, "result=%d rebuilt=%d nodes=%u reason=%u state=%u clean=%d\n", result, rebuilt, c.nodes, cache_reason, !wcscmp(command, L"state") ? discovered_state : 0,
+                !wcscmp(command, L"probe-temp") && rebuilt && result == 0 ? (c.save_count == 0 ? 1 : 0) : -1);
         if (fclose(f) || !MoveFileExW(temporary, response, MOVEFILE_REPLACE_EXISTING)) break;
     }
     hr = 0;
 done:
+    navigation_clear(&nav);
     cache_clear(&c);
     if (c.all) IUIAutomationCondition_Release(c.all);
     if (c.uia) IUIAutomation_Release(c.uia);
@@ -776,7 +979,7 @@ static int run(int argc, WCHAR **argv)
     s.app = (HWND)(ULONG_PTR)wcstoull(argv[2], NULL, 0);
     if (!IsWindow(s.app) || !GetClassNameW(s.app, app_class, 128) ||
         wcsncmp(app_class, L"Qt", 2) || !wcsstr(app_class, L"QWindowIcon")) return 3;
-    if (!wcscmp(action, L"state")) return read_state(s.app);
+    if (!wcscmp(action, L"state")) return read_state(s.app, NULL);
     if (probe && !wcscmp(action, L"ready"))
         return IsWindowVisible(s.app) && IsWindowEnabled(s.app) ? 0 : 20;
     if (!wcscmp(action, L"version")) return app_major_version(s.app);

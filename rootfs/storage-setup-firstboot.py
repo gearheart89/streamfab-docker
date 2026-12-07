@@ -41,6 +41,7 @@ def main():
     os.environ['STREAMFAB_SETUP_CANCEL'] = 'Z:' + str(session / 'cancel').replace('/', '\\')
     notice = None
     ui = None
+    gate = None
     try:
         progress_path = session / 'progress'
         def progress(step):
@@ -63,16 +64,21 @@ def main():
                 (session / 'cancel').touch(mode=0o600, exist_ok=True)
 
         threading.Thread(target=watch_notice, daemon=True).start()
+        gate_module = load('storage_input_gate', 'vnc-input-gate.py')
+        gate = gate_module.InputGate(session)
+        gate.acquire()
         adapter = load('storage_adapter', 'storage-ui-adapter.py')
         flow = load('storage_flow', 'storage-setup-flow.py')
-        ui = adapter.WineUI(prefix, lambda: canceled.is_set() or os.getppid() != parent,
-                            progress=progress)
+        ui = adapter.WineUI(prefix, lambda: canceled.is_set() or os.getppid() != parent or not gate.healthy(),
+                            progress=progress, input_locked=gate.healthy)
         settings = adapter.SavedSettings(prefix)
         flow.run(ui, settings, first_install=True,
-                 cancelled=lambda: canceled.is_set() or os.getppid() != parent,
+                 cancelled=lambda: canceled.is_set() or os.getppid() != parent or not gate.healthy(),
                  progress=progress)
-        if canceled.is_set() or os.getppid() != parent:
+        if canceled.is_set() or os.getppid() != parent or not gate.healthy():
             raise RuntimeError('setup canceled')
+        gate.release()
+        gate = None
         progress(13)
         temporary = session / 'complete.tmp'
         temporary.write_text('verified\n', encoding='ascii')
@@ -89,6 +95,12 @@ def main():
         except OSError:
             print('Could not record setup cancellation.', file=sys.stderr, flush=True)
         print('First-install storage setup did not complete: ' + str(exc), file=sys.stderr, flush=True)
+        if gate is not None:
+            try:
+                gate.release()
+            except Exception as release_error:
+                print('Could not restore VNC input: ' + str(release_error), file=sys.stderr, flush=True)
+            gate = None
         if not postinstall.storage_setup_verified(prefix, require_option=False, allow_other_folders=True) and os.getppid() == parent:
             # Keep the notice process parented to this worker; it exits when the
             # container restarts. No keyboard or mouse grab is used.
@@ -106,6 +118,11 @@ def main():
                                        installed_major=getattr(ui, 'installed_major', None))
         return 1
     finally:
+        if gate is not None:
+            try:
+                gate.release()
+            except Exception as release_error:
+                print('Could not restore VNC input: ' + str(release_error), file=sys.stderr, flush=True)
         if ui is not None:
             try:
                 ui.close()
