@@ -9,6 +9,11 @@ spec.loader.exec_module(mod)
 
 with tempfile.TemporaryDirectory() as temp:
     proc = Path(temp)
+    assert not mod.pending_notice_superseded(temp, False)
+    (proc / 'warning').touch()
+    assert mod.pending_notice_superseded(temp, False)
+    assert not mod.pending_notice_superseded(temp, True)
+    assert not mod.pending_notice_superseded(None, False)
     child = proc / '123'
     child.mkdir()
     cmd = child / 'cmdline'

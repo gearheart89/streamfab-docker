@@ -140,11 +140,15 @@ def wait_for_pending_deadline(parent, delay=600):
     return os.getppid() == parent
 
 
+def pending_notice_superseded(session, folder_failure):
+    return not folder_failure and bool(session) and (Path(session) / 'warning').exists()
+
+
 def pending_notice(parent, delay=600, folder_failure=False, installed_major=None):
     if not wait_for_pending_deadline(parent, delay):
         return
     session = os.environ.get('STREAMFAB_SETUP_SESSION')
-    if not folder_failure and session and (Path(session) / 'warning').exists():
+    if pending_notice_superseded(session, folder_failure):
         return
     import tkinter as tk
     from Xlib import X, display
@@ -171,7 +175,7 @@ def pending_notice(parent, delay=600, folder_failure=False, installed_major=None
     root.geometry(f'+{max(0, root.winfo_screenwidth() - root.winfo_reqwidth() - 24)}+36')
     xdisplay = display.Display()
     def raise_notice():
-        if os.getppid() != parent:
+        if os.getppid() != parent or pending_notice_superseded(session, folder_failure):
             root.destroy()
             return
         window = xdisplay.create_resource_object('window', root.winfo_id())

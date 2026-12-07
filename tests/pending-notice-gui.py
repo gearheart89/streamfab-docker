@@ -2,7 +2,9 @@
 import os
 import subprocess
 import sys
+import tempfile
 import time
+from pathlib import Path
 from Xlib import X, display
 
 deadline = time.monotonic() + 30
@@ -16,6 +18,8 @@ while True:
         time.sleep(1)
 
 folder_failure = len(sys.argv) > 1 and sys.argv[1] == 'folder'
+session = tempfile.TemporaryDirectory(prefix='notice-session-')
+os.environ['STREAMFAB_SETUP_SESSION'] = session.name
 notice = subprocess.Popen([sys.executable, '-c',
     'import os,runpy; m=runpy.run_path("/opt/streamfab/postinstall-restart.py"); '
     f'm["pending_notice"](os.getppid(),0,folder_failure={folder_failure})'])
@@ -60,10 +64,15 @@ try:
     time.sleep(2.5)
     order = [w.id for w in root.query_tree().children]
     assert order.index(window.id) > order.index(fake.id), 'Notice was not raised above the desktop'
+    if not folder_failure:
+        (Path(session.name) / 'warning').touch()
+        assert notice.wait(timeout=5) == 0, 'Generic notice did not yield to folder warning'
     print('Pending notice geometry and stacking checks passed:', 'folder' if folder_failure else 'restart')
 finally:
     if fake is not None:
         fake.destroy()
     d.close()
-    notice.terminate()
-    notice.wait(timeout=5)
+    if notice.poll() is None:
+        notice.terminate()
+        notice.wait(timeout=5)
+    session.cleanup()
