@@ -6,6 +6,7 @@ import tempfile
 import time
 from pathlib import Path
 from Xlib import X, display
+from Xlib.ext import xtest
 
 deadline = time.monotonic() + 30
 while True:
@@ -67,6 +68,18 @@ try:
     if not folder_failure:
         (Path(session.name) / 'warning').touch()
         assert notice.wait(timeout=5) == 0, 'Generic notice did not yield to folder warning'
+    else:
+        # Click the dismiss button through X11 as a viewer would. The test
+        # deliberately does not mark settings verified or change the session.
+        geometry = window.get_geometry()
+        x = geometry.x + geometry.width - 48
+        y = geometry.y + geometry.height - 25
+        xtest.fake_input(d, X.MotionNotify, x=x, y=y)
+        xtest.fake_input(d, X.ButtonPress, 1)
+        xtest.fake_input(d, X.ButtonRelease, 1)
+        d.sync()
+        assert notice.wait(timeout=5) == 0, 'Dismiss did not close the folder warning'
+        assert not (Path(session.name) / 'complete').exists()
     print('Pending notice geometry and stacking checks passed:', 'folder' if folder_failure else 'restart')
 finally:
     if fake is not None:

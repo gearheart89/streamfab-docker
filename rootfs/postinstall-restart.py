@@ -171,6 +171,8 @@ def pending_notice(parent, delay=600, folder_failure=False, installed_major=None
     if folder_failure and installed_major is not None and installed_major != 7:
         message += f'\nInstalled StreamFab major version {installed_major} has not been tested for automatic setup.'
     tk.Label(frame, bg='#fff7df', justify='left', text=message).pack()
+    if folder_failure:
+        tk.Button(frame, text='Dismiss', command=root.destroy).pack(anchor='e', pady=(8, 0))
     root.update_idletasks()
     root.geometry(f'+{max(0, root.winfo_screenwidth() - root.winfo_reqwidth() - 24)}+36')
     xdisplay = display.Display()
