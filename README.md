@@ -24,7 +24,7 @@ The template places five options labeled `Experimental fixes` together under **S
 - `STREAMFAB_NESTED_COMPOSITOR`: composes window shadows inside the Wine desktop and follows Wine's window order. If its ordering helper fails, the normal desktop is restored.
 - `STREAMFAB_TEMP_FILE_FIX`: selects patched 32- and 64-bit Wine 11.23 temporary-file DLLs before Wine starts; otherwise the original Wine DLLs are selected.
 - `STREAMFAB_UPDATER_MAP_FIX`: fixes a known race in one identified StreamFab updater build. Unknown versions are untouched. Disabling the option restores the verified original if its backup is present.
-- `STREAMFAB_RAM_PATCH`: reduces browser memory usage for one verified `libcef.dll` build using a validated cache. Unknown or changed builds fall back to the normal Wine loader and show a notice. The first installation can require a restart to prepare the cache.
+- `STREAMFAB_RAM_PATCH`: experimentally reduces browser memory usage using a validated cache for compatible `libcef.dll` layouts. Unsupported layouts fall back to the normal Wine loader and show a notice. The first installation can require a restart to prepare the cache.
 
 The memory optimization is prepared at container startup. If a warning appears, it stays until dismissed; after resolving the reported condition, restart the container to retry. A fresh installation does not show a warning merely because the browser files have not been installed yet. The Unraid template defaults to its `nobody:users` IDs (99:100); choose IDs matching your writable storage if your setup differs.
 

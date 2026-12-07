@@ -70,6 +70,7 @@ jobs:
           python3 tests/storage-setup-verify-test.py
           python3 tests/storage-restart-gate-test.py
           python3 tests/storage-ui-adapter-test.py
+          python3 tests/cef-memory-test.py
           cc -std=c11 -Wall -Wextra -Werror tests/recovery-policy.c -o /tmp/recovery-policy-test
           /tmp/recovery-policy-test
           cc -std=c11 -Wall -Wextra -Werror tests/promotion-policy.c -o /tmp/promotion-policy-test

@@ -55,7 +55,7 @@ if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == '--notify':
         notify()
     else:
-        expected = tuple(map(int, os.environ['STREAMFAB_CEF_IDENTITY'].split(':')))
+        expected = tuple(map(int, os.environ['STREAMFAB_CEF_IDENTITY'].split(':')[:10]))
         source, cache = os.environ['STREAMFAB_CEF_SOURCE'], os.environ['STREAMFAB_CEF_CACHE']
         parent = os.getppid()
         while os.getppid() == parent:

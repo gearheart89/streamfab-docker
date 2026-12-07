@@ -1,4 +1,4 @@
-/* StreamFab 7.0.6.0 experiment only, with fail-closed file identity checks. */
+/* Experimental CEF section sharing with fail-closed file identity checks. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -27,16 +27,17 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
     const char *id = getenv("STREAMFAB_CEF_IDENTITY");
     const char *source = getenv("STREAMFAB_CEF_SOURCE");
     const char *cache = getenv("STREAMFAB_CEF_CACHE");
-    unsigned long long v[10];
+    unsigned long long v[12];
     struct stat actual, expected, cached;
     int cachefd;
     void *result;
     pthread_once(&once, resolve);
     if (!next_mmap) return MAP_FAILED;
-    if (!id || !source || !cache || offset != 1536 || length != 246681600 ||
+    if (!id || !source || !cache ||
         !(flags & MAP_FIXED) || !(flags & MAP_PRIVATE) ||
-        sscanf(id, "%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu",
-               &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9]) != 10 ||
+        sscanf(id, "%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu",
+               &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10], &v[11]) != 12 ||
+        offset < 0 || (unsigned long long)offset != v[10] || length != v[11] ||
         fstat(fd, &actual) || lstat(source, &expected) || !S_ISREG(expected.st_mode) ||
         !matches(&actual, v) || !matches(&expected, v))
         return next_mmap(addr, length, prot, flags, fd, offset);
