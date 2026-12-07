@@ -378,6 +378,8 @@ typedef struct {
     IUIAutomationElement *fields[3];
     IUIAutomationElement *buttons[128];
     IUIAutomationElement *stack[25], *chains[3][25], *section, *checkbox_section;
+    IUIAutomationElement *save_section;
+    unsigned save_count;
     unsigned chain_len[3];
     unsigned count[3], button_count, nodes;
     ULONGLONG deadline;
@@ -402,8 +404,11 @@ static void cache_clear(StorageCache *c)
     unsigned i, j;
     if (c->section) IUIAutomationElement_Release(c->section);
     if (c->checkbox_section) IUIAutomationElement_Release(c->checkbox_section);
+    if (c->save_section) IUIAutomationElement_Release(c->save_section);
     c->section = NULL;
     c->checkbox_section = NULL;
+    c->save_section = NULL;
+    c->save_count = 0;
     for (i = 0; i < 3; ++i) {
         for (j = 0; j < c->chain_len[i]; ++j) IUIAutomationElement_Release(c->chains[i][j]);
         c->chain_len[i] = 0;
@@ -438,6 +443,17 @@ static void cache_walk(StorageCache *c, IUIAutomationElement *element, unsigned 
         if (c->button_count >= 128) { c->incomplete = TRUE; return; }
         IUIAutomationElement_AddRef(element);
         c->buttons[c->button_count++] = element;
+    }
+    if (type == 50000 && c->capture_chains) {
+        if (FAILED(IUIAutomationElement_get_CurrentName(element, &name))) { c->incomplete = TRUE; return; }
+        if (name && !_wcsicmp(name, L"Save changes")) {
+            c->save_count++;
+            if (c->save_count == 1 && depth > 0) {
+                c->save_section = c->stack[depth - 1];
+                IUIAutomationElement_AddRef(c->save_section);
+            }
+        }
+        SysFreeString(name); name = NULL;
     }
     if (type == 50004 || type == 50002) {
         if (FAILED(IUIAutomationElement_get_CurrentName(element, &name))) {
@@ -492,6 +508,7 @@ static int cache_rebuild(StorageCache *c)
     IUIAutomationElement_Release(root);
     if (c->incomplete) return 6;
     for (i = 0; i < 3; ++i) if (c->count[i] > 1) return 21;
+    if (c->save_count > 1) return 21;
     if (c->count[0] == 1 && c->count[1] == 1) {
         for (i = 0; i < c->chain_len[0] && i < c->chain_len[1]; ++i) {
             if (c->chains[0][i] != c->chains[1][i]) break;
@@ -601,6 +618,44 @@ static int cache_action(StorageCache *c, const WCHAR *command)
     return 0;
 }
 
+/* Save is transient: discover its section only with a unique full-page scan,
+ * then revalidate the storage page and re-search the retained section. */
+static int cached_save(StorageCache *c, BOOL probe)
+{
+    StorageCache page = {0}; Search s = {0};
+    DWORD pid = 0, hit_pid = 0; HWND hit; POINT point; RECT bounds;
+    GetWindowThreadProcessId(c->app, &pid);
+    if (!pid || pid != c->pid || !IsWindowVisible(c->app) || !IsWindowEnabled(c->app) ||
+        !c->section || !c->save_section) return cache_miss(30);
+    page.app = c->app; page.pid = c->pid; page.uia = c->uia; page.all = c->all;
+    page.deadline = GetTickCount64() + 40000;
+    cache_walk(&page, c->section, 0);
+    if (page.incomplete || page.count[0] != 1 || page.count[1] != 1) {
+        cache_clear(&page); return cache_miss(31);
+    }
+    cache_clear(&page);
+    s.label = L"Save changes"; s.type = 50000; s.app = c->app;
+    s.uia = c->uia; s.condition = c->all; s.deadline = GetTickCount64() + 40000;
+    search_tree(&s, c->app, c->save_section, 0);
+    if (s.incomplete || s.matches > 1) return cache_miss(32);
+    if (!s.matches) return probe ? 20 : cache_miss(33);
+    if (s.rect.right <= s.rect.left || s.rect.bottom <= s.rect.top ||
+        !GetWindowRect(c->app, &bounds)) return cache_miss(34);
+    point.x = (s.rect.left + s.rect.right) / 2;
+    point.y = (s.rect.top + s.rect.bottom) / 2;
+    if (!PtInRect(&bounds, point)) return cache_miss(34);
+    hit = WindowFromPoint(point);
+    if (hit) GetWindowThreadProcessId(hit, &hit_pid);
+    if (!hit || hit_pid != pid || GetAncestor(hit, GA_ROOT) != c->app || !IsWindowEnabled(hit)) return cache_miss(35);
+    if (probe) return 0;
+    if (!ScreenToClient(hit, &point)) return cache_miss(36);
+    if (setup_canceled()) return 30;
+    if (!PostMessageW(hit, WM_MOUSEMOVE, 0, MAKELPARAM(point.x, point.y)) ||
+        !PostMessageW(hit, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(point.x, point.y)) ||
+        !PostMessageW(hit, WM_LBUTTONUP, 0, MAKELPARAM(point.x, point.y))) return 9;
+    return 0;
+}
+
 static int storage_session(HWND app, const WCHAR *dir)
 {
     StorageCache c = {0}; WCHAR req[32768], quit[32768], ready[32768], response[32768], temporary[32768];
@@ -626,6 +681,20 @@ static int storage_session(HWND app, const WCHAR *dir)
         fclose(f);
         if (!id || id <= last) { Sleep(100); continue; }
         last = id;
+        if (!wcscmp(command, L"prime-save")) {
+            result = cache_rebuild(&c); rebuilt = 1;
+            if (!result) result = c.save_count ? cached_save(&c, TRUE) : 20;
+            goto respond;
+        }
+        if (!wcscmp(command, L"save") || !wcscmp(command, L"probe-save")) {
+            BOOL probe = !wcscmp(command, L"probe-save");
+            result = cached_save(&c, probe);
+            if (result == 50 && !c.save_section && !probe) {
+                result = cache_rebuild(&c); rebuilt = 1;
+                if (!result) result = c.save_count ? cached_save(&c, FALSE) : 20;
+            }
+            goto respond;
+        }
         result = cache_action(&c, command);
         if (result == 50) {
             result = cache_rebuild(&c); rebuilt = 1;
@@ -638,6 +707,7 @@ static int storage_session(HWND app, const WCHAR *dir)
                 }
             }
         }
+respond:
         if (_snwprintf(response, 32768, L"%ls\\response-%u", dir, id) < 0 ||
             _snwprintf(temporary, 32768, L"%ls\\response-%u.tmp", dir, id) < 0) break;
         f = _wfopen(temporary, L"w");

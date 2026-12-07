@@ -26,6 +26,19 @@ class AdapterTests(unittest.TestCase):
         self.ui.invoke.return_value = (21, 0, 0, 0, 0)
         with self.assertRaises(module.AdapterError): self.ui.probe('save')
 
+    def test_save_probe_uses_cache_only_after_cached_save(self):
+        self.ui.check = Mock()
+        self.ui.start_session = Mock(return_value=True)
+        self.ui.invoke_cached = Mock(return_value=(0, 0, 0, 0, 0))
+        self.ui.invoke_fresh = Mock(return_value=(20, 0, 0, 0, 0))
+        self.ui.invoke = module.WineUI.invoke.__get__(self.ui)
+        self.assertEqual(self.ui.invoke('probe-save')[0], 20)
+        self.ui.invoke_cached.assert_not_called()
+        self.assertEqual(self.ui.invoke('save')[0], 0)
+        self.assertEqual(self.ui.invoke('probe-save')[0], 0)
+        self.assertEqual(self.ui.invoke_cached.call_args_list[0].args, ('save',))
+        self.assertEqual(self.ui.invoke_cached.call_args_list[1].args, ('probe-save',))
+
     def test_failed_input_request_fails_closed(self):
         self.ui.invoke.return_value = (30, 0, 0, 0, 0)
         with self.assertRaises(module.AdapterError): self.ui.action('save')
@@ -129,14 +142,35 @@ class AdapterTests(unittest.TestCase):
             self.ui.invoke('temp', '123')
         self.ui.invoke_fresh.assert_not_called()
 
-    def test_save_never_uses_the_cached_session(self):
+    def test_save_falls_back_when_session_unavailable(self):
         self.ui.check = Mock()
-        self.ui.start_session = Mock()
+        self.ui.start_session = Mock(return_value=False)
         self.ui.invoke_fresh = Mock(return_value=(0, 0, 0, 0, 0))
         self.ui.invoke = module.WineUI.invoke.__get__(self.ui)
         self.assertEqual(self.ui.invoke('save', '123')[0], 0)
-        self.ui.start_session.assert_not_called()
+        self.ui.start_session.assert_called_once()
         self.ui.invoke_fresh.assert_called_once_with('save', '123')
+
+    def test_save_cache_miss_falls_back_to_fresh_search(self):
+        self.ui.check = Mock()
+        self.ui.start_session = Mock(return_value=True)
+        self.ui.invoke_cached = Mock(return_value=(50, 0, 0, 0, 0))
+        self.ui.invoke_fresh = Mock(return_value=(0, 0, 0, 0, 0))
+        self.ui.close = Mock()
+        self.ui.invoke = module.WineUI.invoke.__get__(self.ui)
+        self.assertEqual(self.ui.invoke('save', '123')[0], 0)
+        self.ui.invoke_fresh.assert_called_once_with('save', '123')
+        self.assertTrue(self.ui.session_unavailable)
+
+    def test_uncertain_cached_save_never_retries_click(self):
+        self.ui.check = Mock()
+        self.ui.start_session = Mock(return_value=True)
+        self.ui.invoke_cached = Mock(side_effect=module.AdapterError('outcome unknown'))
+        self.ui.invoke_fresh = Mock()
+        self.ui.invoke = module.WineUI.invoke.__get__(self.ui)
+        with self.assertRaises(module.AdapterError):
+            self.ui.invoke('save', '123')
+        self.ui.invoke_fresh.assert_not_called()
 
     def test_try_action_retries_only_when_control_absent(self):
         self.ui.invoke.return_value = (20, 0, 0, 0, 0)

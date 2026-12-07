@@ -135,9 +135,14 @@ class WineUI:
 
     def invoke(self, action, app='0'):
         self.check()
-        if (action in ('probe-temp', 'temp', 'output', 'disable-folder') and
+        cached_actions = ('probe-temp', 'temp', 'output', 'disable-folder', 'save')
+        if action == 'probe-save' and getattr(self, 'cached_save_used', False):
+            cached_actions += ('probe-save',)
+        if (action in cached_actions and
                 self.app is not None and self.start_session()):
             result = self.invoke_cached(action)
+            if action == 'save' and result[0] == 0:
+                self.cached_save_used = True
             if result[0] not in (6, 50):
                 return result
             # Both results are explicit acknowledgements that no input was
