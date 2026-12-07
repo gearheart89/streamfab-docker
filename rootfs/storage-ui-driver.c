@@ -466,14 +466,10 @@ static int select_picker(HWND app, const WCHAR *path)
     return 0;
 }
 
-static int app_major_version(HWND app)
+static int file_major_version(const WCHAR *path)
 {
-    DWORD pid = 0, length = 32768, ignored = 0, size; WCHAR path[32768];
-    HANDLE process; void *data; VS_FIXEDFILEINFO *info = NULL; UINT info_size = 0;
-    GetWindowThreadProcessId(app, &pid);
-    if (!pid || !(process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid))) return 31;
-    if (!QueryFullProcessImageNameW(process, 0, path, &length)) { CloseHandle(process); return 31; }
-    CloseHandle(process);
+    DWORD ignored = 0, size;
+    void *data; VS_FIXEDFILEINFO *info = NULL; UINT info_size = 0;
     size = GetFileVersionInfoSizeW(path, &ignored);
     if (!size || size > 16 * 1024 * 1024 || !(data = malloc(size))) return 31;
     if (!GetFileVersionInfoW(path, 0, size, data) ||
@@ -484,6 +480,16 @@ static int app_major_version(HWND app)
     discovered_major = HIWORD(info->dwFileVersionMS);
     free(data);
     return discovered_major ? 0 : 31;
+}
+
+static int app_major_version(HWND app)
+{
+    DWORD pid = 0, length = 32768; WCHAR path[32768]; HANDLE process;
+    GetWindowThreadProcessId(app, &pid);
+    if (!pid || !(process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid))) return 31;
+    if (!QueryFullProcessImageNameW(process, 0, path, &length)) { CloseHandle(process); return 31; }
+    CloseHandle(process);
+    return file_major_version(path);
 }
 
 typedef struct { DWORD pid; HWND window; unsigned count; } NewsSearch;
@@ -976,6 +982,7 @@ static int run(int argc, WCHAR **argv)
         EnumWindows(find_app_window, 0);
         return discovered_count == 1 ? 0 : 24;
     }
+    if (!wcscmp(action, L"file-version")) return file_major_version(argv[2]);
     s.app = (HWND)(ULONG_PTR)wcstoull(argv[2], NULL, 0);
     if (!IsWindow(s.app) || !GetClassNameW(s.app, app_class, 128) ||
         wcsncmp(app_class, L"Qt", 2) || !wcsstr(app_class, L"QWindowIcon")) return 3;

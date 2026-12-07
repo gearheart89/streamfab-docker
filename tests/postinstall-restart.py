@@ -14,6 +14,27 @@ with tempfile.TemporaryDirectory() as temp:
     assert mod.pending_notice_superseded(temp, False)
     assert not mod.pending_notice_superseded(temp, True)
     assert not mod.pending_notice_superseded(None, False)
+    installed = proc / 'drive_c/Program Files/DVDFab/StreamFab/StreamFab64.exe'
+    installed.parent.mkdir(parents=True)
+    installed.touch()
+    class FakeUI:
+        def __init__(self, prefix, canceled): pass
+        def invoke(self, action, path):
+            assert action == 'file-version' and path.endswith('StreamFab64.exe')
+            return (0, 0, 0, 6, 0)
+        def close(self): pass
+    class FakeLoader:
+        def exec_module(self, module): module.WineUI = FakeUI
+    class FakeSpec:
+        loader = FakeLoader()
+    with (patch.object(mod.os, 'getppid', return_value=42),
+          patch.object(mod.importlib.util, 'spec_from_file_location', return_value=FakeSpec()),
+          patch.object(mod.importlib.util, 'module_from_spec', return_value=type('Module', (), {})())):
+        assert mod.read_installed_major(proc, 42, delay=4) == 6
+        duplicate = proc / 'drive_c/Program Files/StreamFab/StreamFab64.exe'
+        duplicate.parent.mkdir(parents=True)
+        duplicate.touch()
+        assert mod.read_installed_major(proc, 42, delay=4) is None
     child = proc / '123'
     child.mkdir()
     cmd = child / 'cmdline'

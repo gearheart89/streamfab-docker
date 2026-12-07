@@ -202,11 +202,17 @@ def pending_notice(parent, delay=600, folder_failure=False, installed_major=None
     xdisplay.close()
 
 
-def read_installed_major_after_start(prefix, parent, delay=45):
-    """Best-effort read-only version check for an unverified setup warning."""
+def read_installed_major(prefix, parent, delay=45):
+    """Read version metadata from the uniquely located installed executable."""
     deadline = time.monotonic() + delay
     while os.getppid() == parent and time.monotonic() < deadline:
-        if any(exe.endswith(b'\\streamfab64.exe') for _, exe, _ in streamfab_processes()):
+        paths = [prefix / 'drive_c/Program Files/DVDFab/StreamFab/StreamFab64.exe',
+                 prefix / 'drive_c/Program Files/StreamFab/StreamFab64.exe']
+        found = [path for path in paths if path.is_file()]
+        if len(found) > 1:
+            return None
+        if len(found) == 1:
+            ui = None
             try:
                 spec = importlib.util.spec_from_file_location('storage_adapter', '/opt/streamfab/storage-ui-adapter.py')
                 if spec is None or spec.loader is None:
@@ -214,14 +220,16 @@ def read_installed_major_after_start(prefix, parent, delay=45):
                 adapter = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(adapter)
                 ui = adapter.WineUI(prefix, lambda: os.getppid() != parent)
-                result, hwnd, count, _, _ = ui.invoke('find-app')
-                if result == 0 and count == 1:
-                    result, _, _, major, _ = ui.invoke('version', str(hwnd))
-                    return major if result == 0 else None
+                wine_path = 'Z:' + str(found[0]).replace('/', '\\')
+                result, _, _, major, _ = ui.invoke('file-version', wine_path)
+                return major if result == 0 and major else None
             except Exception:
                 # Version is optional for the warning; never suppress the
                 # folder warning just because this best-effort query failed.
                 return None
+            finally:
+                if ui is not None:
+                    ui.close()
         time.sleep(2)
     return None
 
@@ -299,7 +307,7 @@ if __name__ == '__main__':
         prefix = Path(os.environ['WINEPREFIX'])
         if not storage_setup_verified(prefix, require_option=False, allow_other_folders=True):
             parent = int(sys.argv[2])
-            major = read_installed_major_after_start(prefix, parent)
+            major = read_installed_major(prefix, parent)
             pending_notice(parent, delay=0, folder_failure=True, installed_major=major)
     else:
         main()

@@ -33,7 +33,8 @@ def main():
         if (os.getppid() == parent and
             not postinstall.storage_setup_verified(prefix, require_option=False, allow_other_folders=True)):
             (session / 'warning').touch(mode=0o600, exist_ok=True)
-            postinstall.pending_notice(parent, delay=0, folder_failure=True)
+            major = postinstall.read_installed_major(prefix, parent, delay=4)
+            postinstall.pending_notice(parent, delay=0, folder_failure=True, installed_major=major)
         return 1
 
     canceled = threading.Event()
