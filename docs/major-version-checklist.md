@@ -20,11 +20,15 @@ current goal; the observations do not predict what version 8 will do.
   process. The precise handoff and launch arguments remain unconfirmed.
 - The generic ten-minute notice appeared, followed by the folder-setup failure
   notice. Both occupied the same corner and alternately raised themselves. The
-  failure notice did not identify the installed major version in this path. A
-  file-metadata lookup is being added for that failure path; it still needs an
-  end-to-end test with version 6.
-- The browser-memory optimization was deferred on first install; whether it works
-  with version 6's browser library has not been verified.
+  failure notice did not identify the installed major version in this initial
+  timeout path. After a manual container restart, the folder-setup warning did
+  identify version 6 as untested. A direct file-metadata lookup returned major
+  version 6 without a window handle; the revised initial-timeout warning still
+  needs an end-to-end test.
+- The browser-memory optimization was deferred on first install. After restart,
+  its helper loaded in all ten observed StreamFab/QCef processes, and seven had
+  the shared browser cache mapped. This verifies use of the mapping in those
+  processes, not an exact amount of memory saved or every browser workload.
 
 ## Review when a new major release arrives
 
