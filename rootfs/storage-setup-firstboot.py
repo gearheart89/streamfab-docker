@@ -67,6 +67,7 @@ def main():
         gate_module = load('storage_input_gate', 'vnc-input-gate.py')
         gate = gate_module.InputGate(session)
         gate.acquire()
+        print('VNC viewer input blocked for automatic setup.', flush=True)
         adapter = load('storage_adapter', 'storage-ui-adapter.py')
         flow = load('storage_flow', 'storage-setup-flow.py')
         ui = adapter.WineUI(prefix, lambda: canceled.is_set() or os.getppid() != parent or not gate.healthy(),
@@ -78,6 +79,7 @@ def main():
         if canceled.is_set() or os.getppid() != parent or not gate.healthy():
             raise RuntimeError('setup canceled')
         gate.release()
+        print('VNC viewer input restored after automatic setup.', flush=True)
         gate = None
         progress(13)
         temporary = session / 'complete.tmp'
@@ -98,6 +100,8 @@ def main():
         if gate is not None:
             try:
                 gate.release()
+                if (session / 'vnc-input-restored').exists():
+                    print('VNC viewer input restored after setup failure.', flush=True)
             except Exception as release_error:
                 print('Could not restore VNC input: ' + str(release_error), file=sys.stderr, flush=True)
             gate = None
@@ -121,6 +125,8 @@ def main():
         if gate is not None:
             try:
                 gate.release()
+                if (session / 'vnc-input-restored').exists():
+                    print('VNC viewer input restored during setup cleanup.', flush=True)
             except Exception as release_error:
                 print('Could not restore VNC input: ' + str(release_error), file=sys.stderr, flush=True)
         if ui is not None:
