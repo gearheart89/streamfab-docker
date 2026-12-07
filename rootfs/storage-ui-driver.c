@@ -282,6 +282,41 @@ static BOOL CALLBACK find_control(HWND window, LPARAM param)
     return TRUE;
 }
 
+/* Observed StreamFab 7 Settings navigation path. The path is only a hint:
+ * failure, ambiguity, invalid geometry or an obstructed target always goes
+ * through the original full-window search before any input is sent. */
+static BOOL fast_storage_control(Search *s)
+{
+    static const int path[] = {0, 1, 0, 0, 2};
+    IUIAutomationElement *element = NULL; HRESULT hr;
+    unsigned i; DWORD pid = 0, hit_pid = 0; RECT bounds; POINT point; HWND hit;
+    if (!IsWindowVisible(s->app) || !IsWindowEnabled(s->app)) return FALSE;
+    hr = IUIAutomation_ElementFromHandle(s->uia, s->app, &element);
+    for (i = 0; SUCCEEDED(hr) && element && i < sizeof(path) / sizeof(path[0]); i++) {
+        IUIAutomationElementArray *children = NULL; IUIAutomationElement *child = NULL;
+        int count = 0;
+        hr = IUIAutomationElement_FindAll(element, TreeScope_Children, s->condition, &children);
+        if (SUCCEEDED(hr) && children) hr = IUIAutomationElementArray_get_Length(children, &count);
+        if (SUCCEEDED(hr) && children && path[i] < count)
+            hr = IUIAutomationElementArray_GetElement(children, path[i], &child);
+        else if (SUCCEEDED(hr)) hr = E_FAIL;
+        if (children) IUIAutomationElementArray_Release(children);
+        IUIAutomationElement_Release(element); element = child;
+    }
+    if (FAILED(hr) || !element) return FALSE;
+    search_tree(s, s->app, element, 0);
+    IUIAutomationElement_Release(element);
+    if (s->incomplete || s->matches != 1 || s->rect.right <= s->rect.left ||
+        s->rect.bottom <= s->rect.top || !GetWindowRect(s->app, &bounds)) return FALSE;
+    point.x = (s->rect.left + s->rect.right) / 2;
+    point.y = (s->rect.top + s->rect.bottom) / 2;
+    if (!PtInRect(&bounds, point)) return FALSE;
+    GetWindowThreadProcessId(s->app, &pid);
+    hit = WindowFromPoint(point);
+    if (hit) GetWindowThreadProcessId(hit, &hit_pid);
+    return hit && pid && hit_pid == pid && GetAncestor(hit, GA_ROOT) == s->app && IsWindowEnabled(hit);
+}
+
 static BOOL selector(const WCHAR *arg, const WCHAR **label, CONTROLTYPEID *type, BOOL *box)
 {
     *box = FALSE;
@@ -777,7 +812,15 @@ static int run(int argc, WCHAR **argv)
     if (SUCCEEDED(hr)) hr = IUIAutomation_CreateTrueCondition(s.uia, &s.condition);
     if (FAILED(hr) || !s.uia || !s.condition) { hr = 5; goto done; }
     s.deadline = GetTickCount64() + 40000;
-    EnumWindows(find_control, (LPARAM)&s);
+    if (!wcscmp(action, L"storage") && fast_storage_control(&s)) {
+        discovered_count = 1; /* report the selected search path */
+    } else {
+        /* Discard every partial result before the original full search. */
+        s.matches = s.nodes = s.button_count = 0;
+        s.incomplete = FALSE; s.window = NULL;
+        s.deadline = GetTickCount64() + 40000;
+        EnumWindows(find_control, (LPARAM)&s);
+    }
     if (s.incomplete) { hr = 6; goto done; }
     if (s.matches == 0) { hr = 20; goto done; }
     if (s.matches != 1 || !IsWindowVisible(s.window)) { hr = 21; goto done; }

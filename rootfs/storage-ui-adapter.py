@@ -178,7 +178,8 @@ class WineUI:
             if match:
                 result = tuple(int(match.group(i), 16 if i == 2 else 10) for i in range(1, 6))
                 state = f' state={result[4]}' if action == 'state' else ''
-                print(f'Storage setup: {action} result={result[0]}{state} elapsed={time.monotonic() - started:.1f}s', flush=True)
+                path = (' path=fast' if result[2] == 1 else ' path=full') if action in ('storage', 'probe-storage') else ''
+                print(f'Storage setup: {action} result={result[0]}{state}{path} elapsed={time.monotonic() - started:.1f}s', flush=True)
                 return result
             time.sleep(.2)
         raise AdapterError(f'UI driver timed out for {action}; action outcome unknown')
