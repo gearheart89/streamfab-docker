@@ -67,6 +67,9 @@ jobs:
           sh tests/first-start.sh
           python3 tests/postinstall-restart.py
           python3 tests/storage-setup-flow-test.py
+          python3 tests/storage-setup-v6-flow-test.py
+          python3 tests/storage-v6-menu-icon-test.py
+          python3 tests/storage-v6-menu-ocr-test.py
           python3 tests/storage-setup-verify-test.py
           python3 tests/storage-restart-gate-test.py
           python3 tests/storage-ui-adapter-test.py
