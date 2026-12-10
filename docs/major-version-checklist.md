@@ -77,6 +77,19 @@ The observations do not predict what version 8 will do.
   one started in the same second as the canceled cleanup and another ten seconds
   later. Their exact relationship to Wine session exit is not established. The
   RAM optimization therefore remains unverified in this fresh install.
+  E2E-15 repeated the successful folder setup and identified the failure more
+  precisely: the updater was detected after `wineboot -e` requested Wine session
+  exit, so the safety gate canceled restart. This proves ordering, not that the
+  exit request caused updater creation. Wine 11.23's `wineboot -e` subsequently
+  processes normal startup entries unless shutdown-only is requested; version 6
+  cleanup now uses `-e -s` to avoid that extra startup while retaining both updater
+  checks. A controlled startup-entry fixture and a fresh install must validate it.
+  A rectangular shadow appeared behind
+  the main window; the user reports that clicking the desktop clears it. Its
+  source and relationship, if any, to shutdown remain unverified. Read-only X11
+  scans before and after the desktop click showed the same two visible main-sized
+  Wine windows at the same geometry; no separate short or large underlying Wine
+  window was found. The comparison does not distinguish repaint from stacking.
 - The generic ten-minute notice appeared, followed by the folder-setup failure
   notice. Both occupied the same corner and alternately raised themselves. The
   failure notice did not identify the installed major version in this initial

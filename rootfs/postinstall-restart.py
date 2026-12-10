@@ -139,7 +139,8 @@ def stop_streamfab(timeout=20):
 
 def prepare_restart():
     session = os.environ.get('STREAMFAB_SETUP_SESSION')
-    if session and (Path(session) / 'v6-verified').exists() and not v6_no_updater():
+    version6 = bool(session and (Path(session) / 'v6-verified').exists())
+    if version6 and not v6_no_updater():
         print('Version 6 updater state unavailable or updater active; restart canceled.', file=sys.stderr)
         return False
     processes = streamfab_processes()
@@ -147,8 +148,12 @@ def prepare_restart():
         print('Update activity detected before Wine session exit; post-install restart canceled.', file=sys.stderr)
         return False
     try:
+        # Wine's -e alone continues into startup and executes Run keys. During
+        # version 6 setup that can launch the updater we just dismissed. -s
+        # requests shutdown only; Docker supplies the subsequent startup.
+        command = ['wineboot', '-e', '-s'] if version6 else ['wineboot', '-e']
         print('Post-install cleanup: requesting Wine session exit.', flush=True)
-        result = subprocess.run(['wineboot', '-e'], timeout=10, check=False)
+        result = subprocess.run(command, timeout=10, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(f'Wine session shutdown failed; restart canceled: {exc}', file=sys.stderr)
         return False

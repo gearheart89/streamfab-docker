@@ -113,6 +113,21 @@ with tempfile.TemporaryDirectory() as temp:
           patch.object(mod.subprocess, 'run') as run):
         assert not mod.prepare_restart()
         run.assert_not_called()
+    with (patch.dict(mod.os.environ, {'STREAMFAB_SETUP_SESSION': str(proc)}),
+          patch.object(mod, 'v6_no_updater', return_value=True),
+          patch.object(mod, 'streamfab_processes', return_value=[]),
+          patch.object(mod, 'stop_streamfab', return_value=True),
+          patch.object(mod.subprocess, 'run') as run):
+        run.return_value.returncode = 0
+        assert mod.prepare_restart()
+        run.assert_called_once_with(['wineboot', '-e', '-s'], timeout=10, check=False)
+    with (patch.dict(mod.os.environ, {'STREAMFAB_SETUP_SESSION': str(proc / 'v7-session')}),
+          patch.object(mod, 'streamfab_processes', return_value=[]),
+          patch.object(mod, 'stop_streamfab', return_value=True),
+          patch.object(mod.subprocess, 'run') as run):
+        run.return_value.returncode = 0
+        assert mod.prepare_restart()
+        run.assert_called_once_with(['wineboot', '-e'], timeout=10, check=False)
     with (patch.object(mod.time, 'monotonic', side_effect=[0, 0, 0, 600]),
           patch.object(mod.time, 'sleep') as sleep,
           patch.object(mod.os, 'getppid', return_value=42)):
