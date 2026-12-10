@@ -83,7 +83,12 @@ The observations do not predict what version 8 will do.
   exit request caused updater creation. Wine 11.23's `wineboot -e` subsequently
   processes normal startup entries unless shutdown-only is requested; version 6
   cleanup now uses `-e -s` to avoid that extra startup while retaining both updater
-  checks. A controlled startup-entry fixture and a fresh install must validate it.
+  checks. A controlled startup-entry fixture confirmed that `wineboot -e` runs
+  a test Run entry and `wineboot -e -s` does not. E2E-17 then completed the
+  version 6 setup, restored viewer input, saved the expected settings, and
+  performed exactly one automatic Docker restart. The restarted container logged
+  memory optimization enabled; the helper was mapped and one observed process
+  had the cached browser text mapped. This does not measure RAM savings.
   A rectangular shadow appeared behind
   the main window; the user reports that clicking the desktop clears it. Its
   source and relationship, if any, to shutdown remain unverified. Read-only X11
@@ -107,9 +112,8 @@ The observations do not predict what version 8 will do.
   (`tray count=1`, `styled=1`, host rectangle 1892,1032–1920,1080). The version
   6 flow requests the watcher before changing folder settings; the isolated
   watcher respects disabled recovery controls and virtual desktops. The version 6
-  navigation and first-install dispatch are implemented but have not yet passed
-  a fresh-install test. Verify docking and native tray interaction throughout
-  fresh setup and after restart.
+  navigation and first-install dispatch passed the E2E-17 fresh-install setup
+  and restart. Verify native tray interaction throughout setup and after restart.
   The user also observed a tutorial briefly appearing over the app when
   maximizing; whether this is a stacking or repaint issue is not yet established.
   In the subsequent E2E-13 navigation probe, the tutorial remained visible for
@@ -124,8 +128,11 @@ The observations do not predict what version 8 will do.
   showed the home page without a tutorial, but the transition was not observed;
   this does not establish that the tutorial was deliberately dismissed.
   A restart-pending notice also appeared while folder setup was still running;
-  confirm that concurrent setup and timeout notices are not displayed together.
-  Version 6 maximize, restore and window-recovery behavior remain to be tested.
+  the notice now waits while the setup worker is active. The long-running
+  overlap case still needs a live verification.
+  After the E2E-17 restart, the version 6 trial home window maximized and
+  restored; Recover Windows returned it after minimization, with content visible.
+  Other recovery cases, including off-screen windows, remain to be tested.
   The existing hidden-to-tray restore callback explicitly matches Qt 6 classes;
   version 6's Qt 5 tray path requires independent verification.
 
