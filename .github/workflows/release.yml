@@ -124,6 +124,7 @@ jobs:
         if: ${{ !inputs.maximize_only }}
         run: |
           set -eu
+          chmod +x tests/supervisor-stay.sh
           docker build -f Dockerfile.wine1123 --target helpers -t streamfab:helpers .
           docker run --rm --entrypoint x86_64-w64-mingw32-gcc \
             -v "$PWD/tests:/tests:ro" -v "$RUNNER_TEMP:/build" streamfab:helpers \
