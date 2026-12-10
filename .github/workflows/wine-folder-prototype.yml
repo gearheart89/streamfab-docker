@@ -1,0 +1,35 @@
+name: Wine folder-picker experiment
+on:
+  push:
+    branches: [investigation/wine-folder-dialog]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64 flex bison
+      - name: Build isolated patched comdlg32
+        run: |
+          set -eu
+          curl -fL --retry 3 https://github.com/wine-mirror/wine/archive/refs/tags/wine-11.23.tar.gz -o "$RUNNER_TEMP/wine.tar.gz"
+          echo "8e44c3759cf8eaf123f18b447c42afa198ffa674033408717f65f54e2ad177a6  $RUNNER_TEMP/wine.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/wine.tar.gz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/wine-wine-11.23"
+          patch -p1 < "$GITHUB_WORKSPACE/tests/wine-folder-picker/current-folder.patch"
+          ./configure --enable-win64 --without-x --without-freetype --without-alsa --without-pulse --without-gstreamer --without-dbus --without-udev --without-usb --without-vulkan --without-opengl
+          make -j4 dlls/comdlg32/x86_64-windows/comdlg32.dll
+          mkdir -p "$RUNNER_TEMP/folder-picker-output"
+          cp dlls/comdlg32/x86_64-windows/comdlg32.dll "$RUNNER_TEMP/folder-picker-output/"
+          sha256sum "$RUNNER_TEMP/folder-picker-output/comdlg32.dll"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wine-folder-picker-experiment
+          path: ${{ runner.temp }}/folder-picker-output/comdlg32.dll
+          if-no-files-found: error

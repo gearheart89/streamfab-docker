@@ -1,0 +1,25 @@
+--- a/dlls/comdlg32/itemdlg.c
++++ b/dlls/comdlg32/itemdlg.c
+@@ -617,6 +617,22 @@
+         file_count = COMDLG32_SplitFileNames(tmp_files, len, &files, &size_used);
+         CoTaskMemFree(tmp_files);
+     }
++    /* In folder-picking mode the user can navigate using the folder tree
++     * without selecting a child in the view.  In that case accept the
++     * current filesystem folder; retain the ordinary validation, result and
++     * notification paths below.  Do not change file-open or save dialogs. */
++    if (!len && (This->options & FOS_PICKFOLDERS) && This->psi_folder)
++    {
++        LPWSTR folder_path = NULL;
++        hr = IShellItem_GetDisplayName(This->psi_folder, SIGDN_FILESYSPATH, &folder_path);
++        if (SUCCEEDED(hr) && folder_path)
++        {
++            UINT size_used;
++            file_count = COMDLG32_SplitFileNames(folder_path, lstrlenW(folder_path),
++                                                 &files, &size_used);
++            CoTaskMemFree(folder_path);
++        }
++    }
+     if(!file_count) return E_FAIL;
+ 
+     hr = SHGetIDListFromObject((IUnknown*)This->psi_folder, &current_folder);
