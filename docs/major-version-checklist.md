@@ -132,6 +132,8 @@ The observations do not predict what version 8 will do.
   overlap case still needs a live verification.
   After the E2E-17 restart, the version 6 trial home window maximized and
   restored; Recover Windows returned it after minimization, with content visible.
+  The user subsequently confirmed that version 7's maximize-window behavior
+  works as expected in version 6.
   Other recovery cases, including off-screen windows, remain to be tested.
   The existing hidden-to-tray restore callback explicitly matches Qt 6 classes;
   version 6's Qt 5 tray path requires independent verification.
