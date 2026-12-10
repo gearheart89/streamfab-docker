@@ -197,6 +197,10 @@ def pending_notice_superseded(session, folder_failure):
     return not folder_failure and bool(session) and (Path(session) / 'warning').exists()
 
 
+def unsupported_setup_major(major):
+    return major is not None and major not in (6, 7)
+
+
 def pending_notice(parent, delay=600, folder_failure=False, installed_major=None):
     if not wait_for_pending_deadline(parent, delay):
         return
@@ -221,7 +225,7 @@ def pending_notice(parent, delay=600, folder_failure=False, installed_major=None
                'StreamFab setup has not completed its automatic restart after 10 minutes.\n'
                'If installation or automatic setup is still running, let it finish. Otherwise,\n'
                'check setup logs and restart the container to finish applying fixes.')
-    if folder_failure and installed_major is not None and installed_major != 7:
+    if folder_failure and unsupported_setup_major(installed_major):
         message += f'\nInstalled StreamFab major version {installed_major} has not been tested for automatic setup.'
     tk.Label(frame, bg='#fff7df', justify='left', text=message).pack()
     if folder_failure:

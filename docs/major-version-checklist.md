@@ -58,6 +58,12 @@ The observations do not predict what version 8 will do.
   read-only check found that process with an empty argv[0], both install flags,
   and the exact installed StreamFab64.exe mapped from the Wine prefix. Detection
   now accepts that combination without relying on an executable hash.
+  The first integrated E2E-13 attempt identified version 6 and locked viewer
+  input, but stopped on a temporary unowned `Qt5QWindow` splash before the
+  welcome screen appeared. The guard sent no click and input was restored.
+  Navigation now rediscovers windows after this explicit no-click result; it also
+  retries known no-click results when a prompt is replaced or covered, while
+  treating an uncertain click outcome as a failure. A fresh test is required.
 - The generic ten-minute notice appeared, followed by the folder-setup failure
   notice. Both occupied the same corner and alternately raised themselves. The
   failure notice did not identify the installed major version in this initial

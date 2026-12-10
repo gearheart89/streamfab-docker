@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('v6_adapter', Path('rootfs/storage-v6-adapter.py'))
 adapter = importlib.util.module_from_spec(spec)
@@ -119,6 +120,40 @@ class NavigationTests(unittest.TestCase):
                              owner='0x1', settings=True)]
         with self.assertRaisesRegex(RuntimeError, 'already open'):
             adapter.Navigation(Bridge(), lambda: False).open_settings()
+
+    def test_unready_window_is_rediscovered_without_click(self):
+        class Bridge:
+            def __init__(self): self.attempts = []
+            def windows(self):
+                return [dict(handle='0x1', kind='app', enabled=True, owner=None,
+                             settings=False, pid=1, rect=(0, 0, 20, 20))]
+            def prompt(self, action, handle):
+                self.attempts.append(action)
+                return 4
+        bridge = Bridge()
+        with patch.object(adapter.time, 'sleep'), patch.object(adapter.time, 'monotonic', side_effect=[0, 0, 601]):
+            with self.assertRaisesRegex(RuntimeError, 'did not become ready'):
+                adapter.Navigation(bridge, lambda: False).open_settings()
+        self.assertEqual(bridge.attempts, ['probe-try'])
+
+    def test_occluded_welcome_is_rediscovered_but_unknown_outcome_is_not_retried(self):
+        class Bridge:
+            def __init__(self, outcome): self.actions = []; self.outcome = outcome
+            def windows(self):
+                return [dict(handle='0x1', kind='app', enabled=True, owner=None,
+                             settings=False, pid=1, rect=(0, 0, 20, 20))]
+            def prompt(self, action, handle):
+                self.actions.append(action)
+                return 0 if action == 'probe-try' else self.outcome
+        with patch.object(adapter.time, 'sleep'), patch.object(adapter.time, 'monotonic', side_effect=[0, 0, 601]):
+            bridge = Bridge(8)
+            with self.assertRaisesRegex(RuntimeError, 'did not become ready'):
+                adapter.Navigation(bridge, lambda: False).open_settings()
+            self.assertEqual(bridge.actions, ['probe-try', 'try'])
+        bridge = Bridge(9)
+        with self.assertRaisesRegex(RuntimeError, 'could not be dismissed'):
+            adapter.Navigation(bridge, lambda: False).open_settings()
+        self.assertEqual(bridge.actions, ['probe-try', 'try'])
 
     def test_discovery_normalizes_handles_and_rejects_bad_reports(self):
         class Base:

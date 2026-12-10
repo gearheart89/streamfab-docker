@@ -58,9 +58,17 @@ class Navigation:
             if len(updater) > 1:
                 raise RuntimeError('version 6 updater window ambiguous')
             if updater:
-                if self.bridge.prompt('probe-updater', updater[0]['handle']) != 0:
+                result = self.bridge.prompt('probe-updater', updater[0]['handle'])
+                if result in (3, 4):
+                    time.sleep(.5)
+                    continue
+                if result != 0:
                     raise RuntimeError('version 6 updater could not be identified')
-                if self.bridge.prompt('cancel-updater', updater[0]['handle']) != 0:
+                result = self.bridge.prompt('cancel-updater', updater[0]['handle'])
+                if result in (3, 4, 7, 8):
+                    time.sleep(.5)
+                    continue
+                if result != 0:
                     raise RuntimeError('version 6 updater could not be dismissed')
                 self.bridge.wait_closed(updater[0]['handle'])
                 continue
@@ -75,22 +83,36 @@ class Navigation:
             owned = [w for w in app if w['owner']]
             unowned = [w for w in app if not w['owner']]
             if len(unowned) > 1:
-                raise RuntimeError('version 6 main window ambiguous')
+                # Startup may briefly expose a splash and the real app together.
+                # Wait without clicking until the window set is unambiguous.
+                time.sleep(.5)
+                continue
             candidates = [w for w in owned if not (len(unowned) == 1 and
                           w['owner'] == unowned[0]['handle'] and w['pid'] == unowned[0]['pid'] and
                           w['rect'] == unowned[0]['rect'])]
             starts = []
+            stale = False
             for window in candidates:
                 result = self.bridge.prompt('probe-start', window['handle'])
                 if result == 0:
                     starts.append(window)
+                elif result == 3:
+                    stale = True
+                    break
                 elif result not in (4, 20):
                     raise RuntimeError('version 6 authorization state ambiguous')
+            if stale:
+                time.sleep(.5)
+                continue
             if len(starts) > 1:
                 raise RuntimeError('version 6 authorization window ambiguous')
             if starts:
                 handle = starts[0]['handle']
-                if self.bridge.prompt('start', handle) != 0:
+                result = self.bridge.prompt('start', handle)
+                if result in (3, 4, 7, 8):
+                    time.sleep(.5)
+                    continue
+                if result != 0:
                     raise RuntimeError('version 6 authorization prompt could not be dismissed')
                 self.bridge.wait_closed(handle)
                 continue
@@ -98,9 +120,19 @@ class Navigation:
                 handle = unowned[0]['handle']
                 result = self.bridge.prompt('probe-try', handle)
                 if result == 0:
-                    if self.bridge.prompt('try', handle) != 0:
+                    action_result = self.bridge.prompt('try', handle)
+                    if action_result in (3, 4, 7, 8):
+                        time.sleep(.5)
+                        continue
+                    if action_result != 0:
                         raise RuntimeError('version 6 welcome prompt could not be dismissed')
                     self.bridge.wait_closed(handle)
+                    continue
+                if result in (3, 4):
+                    # This window does not yet have the welcome window's
+                    # required class/ownership. No input was sent; rediscover
+                    # as startup can temporarily expose other Qt windows.
+                    time.sleep(.5)
                     continue
                 if result not in (6, 20):
                     raise RuntimeError('version 6 welcome state ambiguous')

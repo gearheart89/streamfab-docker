@@ -8,6 +8,10 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
 with tempfile.TemporaryDirectory() as temp:
+    assert not mod.unsupported_setup_major(6)
+    assert not mod.unsupported_setup_major(7)
+    assert not mod.unsupported_setup_major(None)
+    assert mod.unsupported_setup_major(8)
     proc = Path(temp)
     assert not mod.pending_notice_superseded(temp, False)
     (proc / 'warning').touch()
