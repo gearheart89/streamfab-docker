@@ -2,6 +2,7 @@
 set -eu
 export WINEPREFIX=/tmp/streamfab-wineboot-fixture
 export WINEDLLOVERRIDES=mscoree,mshtml=d WINEDEBUG=-all
+mkdir -p "$WINEPREFIX"
 marker=/tmp/streamfab-wineboot-startup-marker
 wineboot -i >/tmp/wineboot-fixture-init.log 2>&1
 wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v StreamFabFixture /t REG_SZ /d 'Z:\opt\wineboot-startup-fixture.exe' /f >/tmp/wineboot-fixture-reg.log 2>&1
