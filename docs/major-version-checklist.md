@@ -70,6 +70,13 @@ The observations do not predict what version 8 will do.
   probe reached Settings and docked the tray. Setup notices now support a
   temporary control-area reservation and normally return to the upper right;
   the reservation still needs verification in a fresh integrated test.
+  E2E-14 completed the version 6 folder flow and independently verified both
+  destinations and `OpenFolderAfterFinish=false`; viewer input was restored.
+  The 30-second restart countdown completed, but cleanup detected update activity
+  and canceled the restart. Two StreamUpdate processes were subsequently found;
+  one started in the same second as the canceled cleanup and another ten seconds
+  later. Their exact relationship to Wine session exit is not established. The
+  RAM optimization therefore remains unverified in this fresh install.
 - The generic ten-minute notice appeared, followed by the folder-setup failure
   notice. Both occupied the same corner and alternately raised themselves. The
   failure notice did not identify the installed major version in this initial

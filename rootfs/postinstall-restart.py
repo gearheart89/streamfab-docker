@@ -107,7 +107,7 @@ def stop_streamfab(timeout=20):
     while time.monotonic() < deadline:
         processes = streamfab_processes()
         if any(exe.endswith((b'\\streamupdate.exe', b'\\copy.exe')) for _, exe, _ in processes):
-            print('Update activity detected; post-install restart canceled.', file=sys.stderr)
+            print('Update activity detected after Wine session exit was requested; post-install restart canceled.', file=sys.stderr)
             return False
         if not processes:
             time.sleep(2)
@@ -144,9 +144,10 @@ def prepare_restart():
         return False
     processes = streamfab_processes()
     if any(exe.endswith((b'\\streamupdate.exe', b'\\copy.exe')) for _, exe, _ in processes):
-        print('Update activity detected; post-install restart canceled.', file=sys.stderr)
+        print('Update activity detected before Wine session exit; post-install restart canceled.', file=sys.stderr)
         return False
     try:
+        print('Post-install cleanup: requesting Wine session exit.', flush=True)
         result = subprocess.run(['wineboot', '-e'], timeout=10, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(f'Wine session shutdown failed; restart canceled: {exc}', file=sys.stderr)
@@ -325,7 +326,11 @@ def main():
     frame.pack(fill='both', expand=True)
     text = tk.StringVar()
     tk.Label(frame, textvariable=text, bg='#fff7df', justify='left').pack()
-    tk.Button(frame, text='Cancel restart', command=root.destroy).pack(pady=(10, 0))
+    def cancel_restart():
+        print('Post-install restart canceled from the notification.', flush=True)
+        root.destroy()
+    tk.Button(frame, text='Cancel restart', command=cancel_restart).pack(pady=(10, 0))
+    root.protocol('WM_DELETE_WINDOW', cancel_restart)
     root.update_idletasks()
     root.geometry(f'+{max(0, root.winfo_screenwidth() - root.winfo_reqwidth() - 24)}+36')
     xdisplay = display.Display()
@@ -333,7 +338,16 @@ def main():
 
     def tick():
         nonlocal remaining
-        if os.getppid() != parent or not installed_app_running() or not storage_setup_completed(prefix):
+        if os.getppid() != parent:
+            print('Post-install restart canceled: startup process exited.', flush=True)
+            root.destroy()
+            return
+        if not installed_app_running():
+            print('Post-install restart canceled: installed application no longer detected.', flush=True)
+            root.destroy()
+            return
+        if not storage_setup_completed(prefix):
+            print('Post-install restart canceled: setup verification no longer valid.', flush=True)
             root.destroy()
             return
         if remaining == 0:

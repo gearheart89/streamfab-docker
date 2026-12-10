@@ -1,4 +1,6 @@
 import importlib.util
+import contextlib
+import io
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
@@ -94,12 +96,16 @@ with tempfile.TemporaryDirectory() as temp:
         send.assert_called_once_with(99, mod.signal.SIGTERM)
     with (patch.object(mod.os, 'pidfd_open', create=True) as open_pid,
           patch.object(mod.signal, 'pidfd_send_signal', create=True),
-          patch.object(mod, 'streamfab_processes', return_value=[updater])):
+          patch.object(mod, 'streamfab_processes', return_value=[updater]),
+          contextlib.redirect_stderr(io.StringIO()) as errors):
         assert not mod.stop_streamfab()
+        assert 'after Wine session exit was requested' in errors.getvalue()
         open_pid.assert_not_called()
     with (patch.object(mod, 'streamfab_processes', return_value=[updater]),
-          patch.object(mod.subprocess, 'run') as run):
+          patch.object(mod.subprocess, 'run') as run,
+          contextlib.redirect_stderr(io.StringIO()) as errors):
         assert not mod.prepare_restart()
+        assert 'before Wine session exit' in errors.getvalue()
         run.assert_not_called()
     (proc / 'v6-verified').write_text('verified\n', encoding='ascii')
     with (patch.dict(mod.os.environ, {'STREAMFAB_SETUP_SESSION': str(proc)}),
