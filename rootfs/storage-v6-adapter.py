@@ -51,6 +51,7 @@ class Navigation:
     def open_settings(self):
         deadline = time.monotonic() + self.timeout
         opened = False
+        blocked_updater = (None, 0)
         while time.monotonic() < deadline:
             if self.cancelled():
                 raise RuntimeError('version 6 setup canceled')
@@ -62,6 +63,14 @@ class Navigation:
                 # The action repeats the complete unique-offer validation and
                 # clicks only after it succeeds; a separate probe duplicates it.
                 result = self.bridge.prompt('cancel-updater', updater[0]['handle'])
+                if result == 8:
+                    previous, count = blocked_updater
+                    count = count + 1 if previous == updater[0]['handle'] else 1
+                    blocked_updater = (updater[0]['handle'], count)
+                    if count >= 3:
+                        raise RuntimeError('version 6 updater remains obscured')
+                else:
+                    blocked_updater = (None, 0)
                 if result in (3, 4, 7, 8):
                     time.sleep(.5)
                     continue

@@ -114,6 +114,20 @@ class NavigationTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             adapter.Navigation(Bridge(), lambda: False).open_settings()
 
+    def test_obscured_updater_stops_after_bounded_retries(self):
+        class Bridge:
+            def __init__(self): self.attempts = 0
+            def windows(self):
+                return [dict(handle='updater', kind='updater', enabled=True)]
+            def prompt(self, action, handle):
+                self.attempts += 1
+                return 8
+        bridge = Bridge()
+        with patch.object(adapter.time, 'sleep'):
+            with self.assertRaisesRegex(RuntimeError, 'updater remains obscured'):
+                adapter.Navigation(bridge, lambda: False).open_settings()
+        self.assertEqual(bridge.attempts, 3)
+
     def test_existing_settings_is_not_treated_as_fresh(self):
         class Bridge:
             def windows(self):

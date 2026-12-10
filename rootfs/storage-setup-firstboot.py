@@ -34,6 +34,7 @@ def version6_application_visible(prefix, parent, postinstall):
 def main():
     parent = int(sys.argv[1])
     session = Path(os.environ['STREAMFAB_SETUP_SESSION'])
+    (session / 'storage-worker').write_text(str(os.getpid()), encoding='ascii')
     prefix = Path(os.environ['WINEPREFIX'])
     postinstall = load('postinstall', 'postinstall-restart.py')
     deadline = time.monotonic() + 600

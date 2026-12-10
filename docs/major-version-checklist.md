@@ -116,6 +116,11 @@ The observations do not predict what version 8 will do.
   approximately a minute and the tray had not yet docked; that probe started its
   watcher only after opening Settings. The version 6 state machine now requests
   the watcher when an authorization candidate appears, before advancing to the main UI.
+  In E2E-16 the tutorial visibly covered the menu while an updater Cancel action
+  repeatedly failed its window hit test; setup timed out before reaching the menu.
+  Determine the actual overlapping window and test explicit tutorial handling.
+  A restart-pending notice also appeared while folder setup was still running;
+  confirm that concurrent setup and timeout notices are not displayed together.
   Version 6 maximize, restore and window-recovery behavior remain to be tested.
   The existing hidden-to-tray restore callback explicitly matches Qt 6 classes;
   version 6's Qt 5 tray path requires independent verification.

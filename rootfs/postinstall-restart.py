@@ -203,6 +203,19 @@ def pending_notice_superseded(session, folder_failure):
     return not folder_failure and bool(session) and (Path(session) / 'warning').exists()
 
 
+def storage_setup_active(session):
+    if not session:
+        return False
+    try:
+        pid = int((Path(session) / 'storage-worker').read_text(encoding='ascii'))
+        if pid <= 0:
+            return False
+        args = (Path('/proc') / str(pid) / 'cmdline').read_bytes().split(b'\0')
+        return any(Path(os.fsdecode(arg)).name == 'storage-setup-firstboot.py' for arg in args if arg)
+    except (OSError, ValueError, UnicodeError):
+        return False
+
+
 def unsupported_setup_major(major):
     return major is not None and major not in (6, 7)
 
@@ -211,6 +224,10 @@ def pending_notice(parent, delay=600, folder_failure=False, installed_major=None
     if not wait_for_pending_deadline(parent, delay):
         return
     session = os.environ.get('STREAMFAB_SETUP_SESSION')
+    while not folder_failure and storage_setup_active(session):
+        if os.getppid() != parent or pending_notice_superseded(session, folder_failure):
+            return
+        time.sleep(1)
     if pending_notice_superseded(session, folder_failure):
         return
     import tkinter as tk

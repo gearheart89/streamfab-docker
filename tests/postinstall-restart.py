@@ -20,6 +20,12 @@ with tempfile.TemporaryDirectory() as temp:
     assert mod.pending_notice_superseded(temp, False)
     assert not mod.pending_notice_superseded(temp, True)
     assert not mod.pending_notice_superseded(None, False)
+    (proc / 'storage-worker').write_text('123', encoding='ascii')
+    with patch.object(Path, 'read_bytes', return_value=b'python3\0/opt/streamfab/storage-setup-firstboot.py\0'):
+        assert mod.storage_setup_active(temp)
+    with patch.object(Path, 'read_bytes', return_value=b'python3\0/other-worker.py\0'):
+        assert not mod.storage_setup_active(temp)
+    assert not mod.storage_setup_active(None)
     installed = proc / 'drive_c/Program Files/DVDFab/StreamFab/StreamFab64.exe'
     installed.parent.mkdir(parents=True)
     installed.touch()

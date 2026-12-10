@@ -111,6 +111,20 @@ static int run(const WCHAR *action, HWND window, Search *s)
         !GetWindowRect(window, &bounds) || !PtInRect(&bounds, point)) return 7;
     hit = WindowFromPoint(point);
     if (hit) GetWindowThreadProcessId(hit, &hit_pid);
+    /* The updater can appear behind StreamFab's tutorial after Start.  Raise
+       only the fully identified update offer, then repeat the hit test before
+       sending any input.  Never raise an unrecognized or incomplete dialog. */
+    if (updater && (!hit || hit_pid != pid || GetAncestor(hit, GA_ROOT) != window)) {
+        if (canceled() || !IsWindowVisible(window) || !IsWindowEnabled(window) ||
+            !SetWindowPos(window, HWND_TOP, 0, 0, 0, 0,
+                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)) return 8;
+        if (canceled() || !expected_updater(window, &owner_pid) || owner_pid != pid ||
+            !IsWindowVisible(window) || !IsWindowEnabled(window) ||
+            !GetWindowRect(window, &bounds) || !PtInRect(&bounds, point)) return 7;
+        hit = WindowFromPoint(point);
+        hit_pid = 0;
+        if (hit) GetWindowThreadProcessId(hit, &hit_pid);
+    }
     if (!hit || hit_pid != pid || GetAncestor(hit, GA_ROOT) != window || !IsWindowEnabled(hit) ||
         !ScreenToClient(hit, &point) || canceled()) return 8;
     return PostMessageW(hit, WM_MOUSEMOVE, 0, MAKELPARAM(point.x, point.y)) &&
