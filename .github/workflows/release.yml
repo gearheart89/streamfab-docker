@@ -140,6 +140,8 @@ jobs:
           done
           docker exec -u app -e DISPLAY=:0 "$id" timeout 180 sh /opt/test-wineboot.sh || {
             docker exec "$id" sh -c 'cat /tmp/wineboot-fixture-*.log 2>/dev/null || true'
+            docker inspect "$id" --format 'exit={{.State.ExitCode}} oom={{.State.OOMKilled}}'
+            free -h
             exit 1
           }
       - name: Test pending-notice geometry and stacking

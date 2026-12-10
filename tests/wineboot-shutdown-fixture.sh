@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-export WINEPREFIX=/tmp/streamfab-wineboot-fixture
+export WINEPREFIX=/config/wineboot-fixture
 export WINEDLLOVERRIDES=mscoree,mshtml=d WINEDEBUG=-all
 mkdir -p "$WINEPREFIX"
 marker=/tmp/streamfab-wineboot-startup-marker
