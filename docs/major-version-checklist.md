@@ -64,6 +64,12 @@ The observations do not predict what version 8 will do.
   Navigation now rediscovers windows after this explicit no-click result; it also
   retries known no-click results when a prompt is replaced or covered, while
   treating an uncertain click outcome as a failure. A fresh test is required.
+  A subsequent E2E-13 navigation probe dismissed the updater and both prompts;
+  the previous attempt's folder warning overlapped the title-bar controls, so
+  the X11 guard correctly stopped. After that warning was dismissed, a second
+  probe reached Settings and docked the tray. Setup notices now support a
+  temporary control-area reservation and normally return to the upper right;
+  the reservation still needs verification in a fresh integrated test.
 - The generic ten-minute notice appeared, followed by the folder-setup failure
   notice. Both occupied the same corner and alternately raised themselves. The
   failure notice did not identify the installed major version in this initial
@@ -86,6 +92,10 @@ The observations do not predict what version 8 will do.
   fresh setup and after restart.
   The user also observed a tutorial briefly appearing over the app when
   maximizing; whether this is a stacking or repaint issue is not yet established.
+  In the subsequent E2E-13 navigation probe, the tutorial remained visible for
+  approximately a minute and the tray had not yet docked; that probe started its
+  watcher only after opening Settings. The version 6 state machine now requests
+  the watcher when an authorization candidate appears, before advancing to the main UI.
   Version 6 maximize, restore and window-recovery behavior remain to be tested.
   The existing hidden-to-tray restore callback explicitly matches Qt 6 classes;
   version 6's Qt 5 tray path requires independent verification.

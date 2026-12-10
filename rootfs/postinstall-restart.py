@@ -209,6 +209,9 @@ def pending_notice(parent, delay=600, folder_failure=False, installed_major=None
         return
     import tkinter as tk
     from Xlib import X, display
+    placement_spec = importlib.util.spec_from_file_location('notice_placement', Path(__file__).with_name('notice-placement.py'))
+    placement = importlib.util.module_from_spec(placement_spec)
+    placement_spec.loader.exec_module(placement)
     root = tk.Tk()
     root.title('StreamFab setup still pending')
     # Openbox may maximize ordinary app windows. This is an always-on-top
@@ -248,10 +251,12 @@ def pending_notice(parent, delay=600, folder_failure=False, installed_major=None
         # the actual top-level to the current screen on each raise.
         screen = xdisplay.screen().root.get_geometry()
         geometry = window.get_geometry()
-        window.configure(x=max(0, screen.width - geometry.width - 24), y=36,
+        avoid = placement.read_avoid()
+        x, y = placement.position(screen.width, screen.height, geometry.width, geometry.height, avoid)
+        window.configure(x=x, y=y,
                          stack_mode=X.Above)
         xdisplay.flush()
-        root.after(1000, raise_notice)
+        root.after(200 if avoid else 1000, raise_notice)
     if folder_failure:
         print('Automatic folder setup could not be verified; manual folder setup is required.', flush=True)
     else:

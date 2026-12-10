@@ -94,16 +94,17 @@ class NavigationTests(unittest.TestCase):
                         [w('settings', owner='main', settings=True)])[self.phase]
             def prompt(self, action, handle):
                 self.actions.append((action, handle))
-                if action == 'probe-try' and self.phase == 3: return 20
+                if action == 'try' and self.phase == 3: return 20
                 return 0
             def wait_closed(self, handle): self.phase += 1
             def open_settings_menu(self, handle): self.phase += 1
         b = Bridge()
-        self.assertEqual(adapter.Navigation(b, lambda: False).open_settings(), 'settings')
-        self.assertEqual(b.actions, [('probe-updater', 'update'), ('cancel-updater', 'update'),
-                                     ('probe-try', 'welcome'), ('try', 'welcome'),
-                                     ('probe-start', 'license'), ('start', 'license'),
-                                     ('probe-try', 'main')])
+        navigation = adapter.Navigation(b, lambda: False)
+        navigation.start_tray_watch = lambda: b.actions.append(('tray', str(b.phase)))
+        self.assertEqual(navigation.open_settings(), 'settings')
+        self.assertEqual(b.actions, [('cancel-updater', 'update'), ('try', 'welcome'),
+                                     ('tray', '2'), ('start', 'license'),
+                                     ('try', 'main'), ('tray', '3')])
 
     def test_ambiguous_updater_stops_without_action(self):
         class Bridge:
@@ -134,7 +135,7 @@ class NavigationTests(unittest.TestCase):
         with patch.object(adapter.time, 'sleep'), patch.object(adapter.time, 'monotonic', side_effect=[0, 0, 601]):
             with self.assertRaisesRegex(RuntimeError, 'did not become ready'):
                 adapter.Navigation(bridge, lambda: False).open_settings()
-        self.assertEqual(bridge.attempts, ['probe-try'])
+        self.assertEqual(bridge.attempts, ['try'])
 
     def test_occluded_welcome_is_rediscovered_but_unknown_outcome_is_not_retried(self):
         class Bridge:
@@ -144,16 +145,16 @@ class NavigationTests(unittest.TestCase):
                              settings=False, pid=1, rect=(0, 0, 20, 20))]
             def prompt(self, action, handle):
                 self.actions.append(action)
-                return 0 if action == 'probe-try' else self.outcome
+                return self.outcome
         with patch.object(adapter.time, 'sleep'), patch.object(adapter.time, 'monotonic', side_effect=[0, 0, 601]):
             bridge = Bridge(8)
             with self.assertRaisesRegex(RuntimeError, 'did not become ready'):
                 adapter.Navigation(bridge, lambda: False).open_settings()
-            self.assertEqual(bridge.actions, ['probe-try', 'try'])
+            self.assertEqual(bridge.actions, ['try'])
         bridge = Bridge(9)
         with self.assertRaisesRegex(RuntimeError, 'could not be dismissed'):
             adapter.Navigation(bridge, lambda: False).open_settings()
-        self.assertEqual(bridge.actions, ['probe-try', 'try'])
+        self.assertEqual(bridge.actions, ['try'])
 
     def test_discovery_normalizes_handles_and_rejects_bad_reports(self):
         class Base:

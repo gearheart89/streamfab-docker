@@ -1,7 +1,10 @@
 """Version 6 menu recognition using validated window bounds and in-memory OCR."""
 import importlib.util
+import json
+import os
 import subprocess
 import time
+import uuid
 from pathlib import Path
 
 
@@ -12,6 +15,43 @@ def load(name, path):
     result = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(result)
     return result
+
+
+class NoticeReservation:
+    """Temporarily keep our notices clear of the controls being inspected."""
+    def __init__(self, rectangles):
+        self.path = Path('/tmp/streamfab-notice-avoid.json')
+        self.token = uuid.uuid4().hex
+        self.rectangles = list(rectangles)
+
+    def publish(self):
+        if not self.rectangles:
+            raise RuntimeError('no menu controls to reserve')
+        rect = [min(r[0] for r in self.rectangles), min(r[1] for r in self.rectangles),
+                max(r[2] for r in self.rectangles), max(r[3] for r in self.rectangles)]
+        temporary = self.path.with_name(self.path.name + '.' + self.token)
+        temporary.write_text(json.dumps({'pid': os.getpid(), 'deadline': time.monotonic() + 210,
+                                         'rect': rect, 'token': self.token}), encoding='ascii')
+        os.replace(temporary, self.path)
+
+    def include(self, rect):
+        self.rectangles.append(rect)
+        self.publish()
+
+    def __enter__(self):
+        placement = load('v6_notice_placement', 'notice-placement.py')
+        if placement.read_avoid(self.path) is not None:
+            raise RuntimeError('another setup is reserving notice space')
+        self.publish()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        try:
+            value = json.loads(self.path.read_text(encoding='ascii'))
+            if value.get('token') == self.token:
+                self.path.unlink(missing_ok=True)
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
 
 
 def capture(rect):
@@ -81,11 +121,24 @@ def capture(rect):
         d.close()
 
 
-def menu_glyph(rectangles):
+def capture_ready(rect, canceled):
+    deadline = time.monotonic() + 3
+    while True:
+        if canceled():
+            raise RuntimeError('setup canceled')
+        try:
+            return capture(rect)
+        except RuntimeError as exc:
+            if str(exc) != 'menu crop obscured by another window' or time.monotonic() >= deadline:
+                raise
+            time.sleep(.2)
+
+
+def menu_glyph(rectangles, canceled):
     icon = load('v6_icon', 'storage-v6-menu-icon.py')
     crops = []
     for rect in rectangles:
-        pixels, w, h = capture(rect)
+        pixels, w, h = capture_ready(rect, canceled)
         crops.append(([sum(pixels[i:i+3]) // 3 for i in range(0, len(pixels), 3)], w, h))
     index = icon.unique_menu_glyph(crops)
     if index is None:
@@ -100,7 +153,7 @@ def settings_label(rect, canceled):
         if canceled():
             raise RuntimeError('setup canceled')
         time.sleep(.7)
-        rgb, width, height = capture(rect)
+        rgb, width, height = capture_ready(rect, canceled)
         scaled = bytearray(width * height * 12)
         for y in range(height):
             row = bytearray(width * 6)

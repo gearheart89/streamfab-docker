@@ -1,5 +1,6 @@
 """Exercise the pending notice on the image's real X desktop."""
 import os
+import json
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,7 @@ notice = subprocess.Popen([sys.executable, '-c',
     'import os,runpy; m=runpy.run_path("/opt/streamfab/postinstall-restart.py"); '
     f'm["pending_notice"](os.getppid(),0,folder_failure={folder_failure})'])
 fake = None
+avoid_path = Path('/tmp/streamfab-notice-avoid.json')
 try:
     root = d.screen().root
     deadline = time.monotonic() + 15
@@ -57,6 +59,29 @@ try:
     time.sleep(2.5)
     geometry = window.get_geometry()
     assert geometry.x >= screen.width - geometry.width - 40 and geometry.y == 36, geometry
+    # A setup control in the notice's usual position must remain unobscured;
+    # removing the reservation restores the usual upper-right placement.
+    avoid = (screen.width - 400, 0, screen.width, 200)
+    avoid_path.write_text(json.dumps({'pid': os.getpid(), 'deadline': time.monotonic() + 30,
+                                      'rect': list(avoid), 'token': 'fixture'}), encoding='ascii')
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        geometry = window.get_geometry()
+        if (geometry.x >= avoid[2] or geometry.x + geometry.width <= avoid[0] or
+                geometry.y >= avoid[3] or geometry.y + geometry.height <= avoid[1]):
+            break
+        time.sleep(.1)
+    else:
+        raise AssertionError('Notice remained over reserved controls')
+    avoid_path.unlink()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        geometry = window.get_geometry()
+        if geometry.x >= screen.width - geometry.width - 40 and geometry.y == 36:
+            break
+        time.sleep(.1)
+    else:
+        raise AssertionError('Notice did not return to its normal position')
     fake = root.create_window(0, 0, screen.width, screen.height, 0, d.screen().root_depth,
                               X.InputOutput, X.CopyFromParent, override_redirect=True)
     fake.map()
@@ -82,6 +107,7 @@ try:
         assert not (Path(session.name) / 'complete').exists()
     print('Pending notice geometry and stacking checks passed:', 'folder' if folder_failure else 'restart')
 finally:
+    avoid_path.unlink(missing_ok=True)
     if fake is not None:
         fake.destroy()
     d.close()

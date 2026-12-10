@@ -40,6 +40,7 @@ class Navigation:
         self.bridge = bridge
         self.cancelled = cancelled
         self.timeout = timeout
+        self.start_tray_watch = lambda: None
 
     def close(self):
         self.bridge.close()
@@ -58,12 +59,8 @@ class Navigation:
             if len(updater) > 1:
                 raise RuntimeError('version 6 updater window ambiguous')
             if updater:
-                result = self.bridge.prompt('probe-updater', updater[0]['handle'])
-                if result in (3, 4):
-                    time.sleep(.5)
-                    continue
-                if result != 0:
-                    raise RuntimeError('version 6 updater could not be identified')
+                # The action repeats the complete unique-offer validation and
+                # clicks only after it succeeds; a separate probe duplicates it.
                 result = self.bridge.prompt('cancel-updater', updater[0]['handle'])
                 if result in (3, 4, 7, 8):
                     time.sleep(.5)
@@ -92,15 +89,30 @@ class Navigation:
                           w['rect'] == unowned[0]['rect'])]
             starts = []
             stale = False
-            for window in candidates:
-                result = self.bridge.prompt('probe-start', window['handle'])
+            if len(candidates) == 1:
+                # The guarded action performs the same complete scan as the
+                # probe; with one candidate it can safely do the scan once.
+                handle = candidates[0]['handle']
+                self.start_tray_watch()
+                result = self.bridge.prompt('start', handle)
                 if result == 0:
-                    starts.append(window)
-                elif result == 3:
-                    stale = True
-                    break
-                elif result not in (4, 20):
+                    self.bridge.wait_closed(handle)
+                    continue
+                if result in (3, 7, 8):
+                    time.sleep(.5)
+                    continue
+                if result not in (4, 20):
                     raise RuntimeError('version 6 authorization state ambiguous')
+            else:
+                for window in candidates:
+                    result = self.bridge.prompt('probe-start', window['handle'])
+                    if result == 0:
+                        starts.append(window)
+                    elif result == 3:
+                        stale = True
+                        break
+                    elif result not in (4, 20):
+                        raise RuntimeError('version 6 authorization state ambiguous')
             if stale:
                 time.sleep(.5)
                 continue
@@ -108,6 +120,9 @@ class Navigation:
                 raise RuntimeError('version 6 authorization window ambiguous')
             if starts:
                 handle = starts[0]['handle']
+                # Start the tray watcher before leaving authorization, so it
+                # can dock the real icon as soon as the main window creates it.
+                self.start_tray_watch()
                 result = self.bridge.prompt('start', handle)
                 if result in (3, 4, 7, 8):
                     time.sleep(.5)
@@ -118,29 +133,24 @@ class Navigation:
                 continue
             if unowned:
                 handle = unowned[0]['handle']
-                result = self.bridge.prompt('probe-try', handle)
+                result = self.bridge.prompt('try', handle)
                 if result == 0:
-                    action_result = self.bridge.prompt('try', handle)
-                    if action_result in (3, 4, 7, 8):
-                        time.sleep(.5)
-                        continue
-                    if action_result != 0:
-                        raise RuntimeError('version 6 welcome prompt could not be dismissed')
                     self.bridge.wait_closed(handle)
                     continue
-                if result in (3, 4):
+                if result in (3, 4, 7, 8):
                     # This window does not yet have the welcome window's
                     # required class/ownership. No input was sent; rediscover
                     # as startup can temporarily expose other Qt windows.
                     time.sleep(.5)
                     continue
                 if result not in (6, 20):
-                    raise RuntimeError('version 6 welcome state ambiguous')
+                    raise RuntimeError('version 6 welcome prompt could not be dismissed')
                 unexpected = [w for w in owned if not (
                     w['owner'] == handle and w['pid'] == unowned[0]['pid'] and
                     w['rect'] == unowned[0]['rect'])]
                 if unexpected:
                     raise RuntimeError('unexpected version 6 owned window')
+                self.start_tray_watch()
                 self.bridge.open_settings_menu(handle)
                 opened = True
                 continue
@@ -241,39 +251,41 @@ class Bridge:
             raise RuntimeError('version 6 titlebar scan incomplete')
         rects = [tuple(map(int, match)) for match in re.findall(
             r'^button=\d+ depth=\d+ name_empty=1 rect=(\d+),(\d+),(\d+),(\d+)$', text, re.M)]
-        target = menu.menu_glyph(rects)
-        popup = self._new_report('popup')
-        ready = self._new_report('popup-ready')
-        request = self._new_report('popup-request')
-        response = self._new_report('popup-response')
-        button_report = self._new_report('menu-button')
-        # Both Wine helpers must already be running before the popup appears:
-        # starting one afterward caused Qt to close the menu in live testing.
-        self._launch('popup-watch', self._path(popup))
-        self._launch('popup-session', self._path(request), self._path(response), self._path(ready))
-        self._read_report(ready, 'ready\n', timeout=30)
-        if not self.base.input_locked():
-            raise RuntimeError('viewer input lock lost')
-        self._launch('menu-button', handle, *[str(v) for v in target], self._path(button_report))
-        button_text = self._read_report(button_report, '\n', timeout=30)
-        if not re.fullmatch(r'result=0\s*', button_text):
-            raise RuntimeError('version 6 menu button could not be clicked')
-        popup_text = self._read_report(popup, '\n', timeout=120)
-        if not re.fullmatch(r'\d+ \d+ \d+ \d+\s*', popup_text):
-            raise RuntimeError('version 6 popup geometry ambiguous')
-        rect = tuple(map(int, popup_text.split()))
-        x, y, width, height = menu.settings_label(rect, self.base.cancelled)
-        if not (rect[0] <= x < x+width <= rect[2] and rect[1] <= y < y+height <= rect[3]):
-            raise RuntimeError('version 6 Settings label outside popup')
-        if not self.base.input_locked():
-            raise RuntimeError('viewer input lock lost')
-        values = (*rect, x + width//2, y + height//2)
-        temporary = request.with_suffix('.tmp')
-        temporary.write_text(' '.join(map(str, values)), encoding='ascii')
-        os.replace(temporary, request)
-        response_text = self._read_report(response, '\n', timeout=30)
-        if not re.match(r'^result=0\n', response_text):
-            raise RuntimeError('version 6 Settings selection failed')
+        with menu.NoticeReservation(rects) as reservation:
+            target = menu.menu_glyph(rects, self.base.cancelled)
+            popup = self._new_report('popup')
+            ready = self._new_report('popup-ready')
+            request = self._new_report('popup-request')
+            response = self._new_report('popup-response')
+            button_report = self._new_report('menu-button')
+            # Both Wine helpers must already be running before the popup appears:
+            # starting one afterward caused Qt to close the menu in live testing.
+            self._launch('popup-watch', self._path(popup))
+            self._launch('popup-session', self._path(request), self._path(response), self._path(ready))
+            self._read_report(ready, 'ready\n', timeout=30)
+            if not self.base.input_locked():
+                raise RuntimeError('viewer input lock lost')
+            self._launch('menu-button', handle, *[str(v) for v in target], self._path(button_report))
+            button_text = self._read_report(button_report, '\n', timeout=30)
+            if not re.fullmatch(r'result=0\s*', button_text):
+                raise RuntimeError('version 6 menu button could not be clicked')
+            popup_text = self._read_report(popup, '\n', timeout=120)
+            if not re.fullmatch(r'\d+ \d+ \d+ \d+\s*', popup_text):
+                raise RuntimeError('version 6 popup geometry ambiguous')
+            rect = tuple(map(int, popup_text.split()))
+            reservation.include(rect)
+            x, y, width, height = menu.settings_label(rect, self.base.cancelled)
+            if not (rect[0] <= x < x+width <= rect[2] and rect[1] <= y < y+height <= rect[3]):
+                raise RuntimeError('version 6 Settings label outside popup')
+            if not self.base.input_locked():
+                raise RuntimeError('viewer input lock lost')
+            values = (*rect, x + width//2, y + height//2)
+            temporary = request.with_suffix('.tmp')
+            temporary.write_text(' '.join(map(str, values)), encoding='ascii')
+            os.replace(temporary, request)
+            response_text = self._read_report(response, '\n', timeout=30)
+            if not re.match(r'^result=0\n', response_text):
+                raise RuntimeError('version 6 Settings selection failed')
 
 
 class WineUI(TrayWatcher):
@@ -282,6 +294,7 @@ class WineUI(TrayWatcher):
         super().__init__(base.cancelled)
         self.base = base
         self.navigator = navigator
+        self.navigator.start_tray_watch = self.start_tray_watch
         self.settings_window = None
 
     def close(self):

@@ -5,6 +5,7 @@ The caller owns this process and must terminate it when setup finishes. This
 notice never grabs keyboard or mouse input.
 """
 import os
+import importlib.util
 import sys
 import tkinter as tk
 from pathlib import Path
@@ -13,6 +14,9 @@ from Xlib import X, display
 
 
 def main():
+    spec = importlib.util.spec_from_file_location('notice_placement', Path(__file__).with_name('notice-placement.py'))
+    placement = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(placement)
     parent = os.getppid()
     root = tk.Tk()
     root.title('StreamFab setup')
@@ -65,9 +69,13 @@ def main():
                 if ancestor.id == xdisplay.screen().root.id:
                     break
                 window = ancestor
-            window.configure(stack_mode=X.Above)
+            screen = xdisplay.screen().root.get_geometry()
+            geometry = window.get_geometry()
+            avoid = placement.read_avoid()
+            x, y = placement.position(screen.width, screen.height, geometry.width, geometry.height, avoid)
+            window.configure(x=x, y=y, stack_mode=X.Above)
             xdisplay.flush()
-            root.after(1000, raise_notice)
+            root.after(200 if avoid else 1000, raise_notice)
         except Exception as exc:
             print('NOTICE_FAILED: ' + type(exc).__name__, file=sys.stderr, flush=True)
             root.destroy()

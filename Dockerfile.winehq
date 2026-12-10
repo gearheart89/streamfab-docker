@@ -56,6 +56,7 @@ COPY --chmod=755 rootfs/desktop-size.sh /usr/local/bin/streamfab-desktop-size
 COPY --chmod=755 rootfs/updater-compat.py /usr/local/bin/streamfab-updater-compat
 COPY rootfs/recovery-panel.py /opt/streamfab/recovery-panel.py
 COPY rootfs/postinstall-restart.py /opt/streamfab/postinstall-restart.py
+COPY rootfs/notice-placement.py /opt/streamfab/notice-placement.py
 COPY rootfs/storage-setup-verify.py /opt/streamfab/storage-setup-verify.py
 COPY rootfs/storage-setup-flow.py rootfs/storage-ui-adapter.py rootfs/storage-setup-firstboot.py rootfs/storage-setup-notice.py /opt/streamfab/
 COPY rootfs/storage-setup-v6-flow.py rootfs/storage-v6-adapter.py rootfs/storage-v6-menu.py rootfs/storage-v6-menu-icon.py rootfs/storage-v6-menu-ocr.py /opt/streamfab/
