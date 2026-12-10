@@ -42,6 +42,13 @@ def streamfab_processes(proc_root=Path('/proc')):
     """Find installed-app processes, excluding Wine desktop infrastructure."""
     roots = (b'c:\\program files\\dvdfab\\streamfab\\',
              b'c:\\program files\\streamfab\\')
+    prefix = Path(os.environ.get('WINEPREFIX', '/config/wine'))
+    mapped_apps = (
+        (os.fsencode(str(prefix / 'drive_c/Program Files/DVDFab/StreamFab/StreamFab64.exe')),
+         b'c:\\program files\\dvdfab\\streamfab\\streamfab64.exe'),
+        (os.fsencode(str(prefix / 'drive_c/Program Files/StreamFab/StreamFab64.exe')),
+         b'c:\\program files\\streamfab\\streamfab64.exe'),
+    )
     found = []
     for proc in proc_root.iterdir():
         if not proc.name.isdigit():
@@ -53,6 +60,18 @@ def streamfab_processes(proc_root=Path('/proc')):
         if not args:
             continue
         exe = args[0].replace(b'/', b'\\').lower()
+        # Some Wine versions expose an empty argv[0] for the installed app.
+        # Only recover its identity when both installer flags are present and
+        # its process maps the exact installed executable in this Wine prefix.
+        if not exe and b'--installmode' in args and b'--runapp' in args:
+            try:
+                lines = (proc / 'maps').read_bytes().splitlines()
+                matches = [windows_path for path, windows_path in mapped_apps
+                           if any(line.endswith(b' ' + path) for line in lines)]
+                if len(matches) == 1:
+                    exe = matches[0]
+            except (OSError, PermissionError):
+                pass
         name = exe.rsplit(b'\\', 1)[-1]
         if name in (b'streamupdate.exe', b'copy.exe') or (
                 exe.startswith(roots) and name in (b'streamfab64.exe', b'qcef.exe')):
@@ -119,6 +138,10 @@ def stop_streamfab(timeout=20):
 
 
 def prepare_restart():
+    session = os.environ.get('STREAMFAB_SETUP_SESSION')
+    if session and (Path(session) / 'v6-verified').exists() and not v6_no_updater():
+        print('Version 6 updater state unavailable or updater active; restart canceled.', file=sys.stderr)
+        return False
     processes = streamfab_processes()
     if any(exe.endswith((b'\\streamupdate.exe', b'\\copy.exe')) for _, exe, _ in processes):
         print('Update activity detected; post-install restart canceled.', file=sys.stderr)
@@ -129,6 +152,36 @@ def prepare_restart():
         print(f'Wine session shutdown failed; restart canceled: {exc}', file=sys.stderr)
         return False
     return result.returncode == 0 and stop_streamfab()
+
+
+def v6_no_updater():
+    """Check Wine's process snapshot before the version 6 restart handoff."""
+    import tempfile
+    report = Path(tempfile.mkdtemp(prefix='streamfab-v6-restart-', dir='/tmp')) / 'windows.txt'
+    try:
+        subprocess.Popen(['/usr/local/bin/streamfab-control', 'inspect', str(report)],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            try:
+                text = report.read_text(encoding='utf-8')
+            except (OSError, UnicodeError):
+                time.sleep(.1)
+                continue
+            import re
+            matches = re.findall(r'^app=([01]) companions=[01] updater=([01]) windows=\d+$', text, re.M)
+            if len(matches) == 1:
+                return matches[0] == ('1', '0')
+            time.sleep(.1)
+    except OSError:
+        pass
+    finally:
+        try:
+            report.unlink(missing_ok=True)
+            report.parent.rmdir()
+        except OSError:
+            pass
+    return False
 
 
 def wait_for_pending_deadline(parent, delay=600):

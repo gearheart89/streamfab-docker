@@ -11,6 +11,7 @@ RUN make -C /tmp/nested-compositor -j2 \
        /tmp/nested-compositor/wine-order-bridge.c -o /opt/WineOrderBridge.exe -luser32
 COPY rootfs/streamfab-control.c rootfs/recovery-policy.h rootfs/promotion-guard.c rootfs/promotion-policy.h /tmp/
 COPY rootfs/storage-ui-driver.c /tmp/storage-ui-driver.c
+COPY rootfs/storage-v6-common.h rootfs/storage-v6-prompt-driver.c rootfs/storage-v6-settings-driver.c rootfs/storage-v6-titlebar-driver.c rootfs/storage-v6-menu-button.c rootfs/storage-v6-popup-session-prototype.c rootfs/storage-v6-popup-watch.c rootfs/storage-v6-windows.c /tmp/
 COPY rootfs/tray-style.c rootfs/x11-flush.c /tmp/
 COPY rootfs/cef-memory /tmp/cef-memory
 RUN mkdir -p /opt/streamfab/lib/x86_64-linux-gnu /opt/streamfab/lib/i386-linux-gnu \
@@ -25,6 +26,18 @@ RUN mkdir -p /opt/streamfab/lib/x86_64-linux-gnu /opt/streamfab/lib/i386-linux-g
     && x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -municode -mwindows \
        /tmp/storage-ui-driver.c -o /opt/streamfab/StreamFabStorageUI.exe \
        -luser32 -lole32 -loleaut32 -luuid -lversion \
+    && for driver in prompt settings titlebar menu-button popup-session popup-watch windows; do \
+        case "$driver" in \
+          prompt|settings|titlebar) source="/tmp/storage-v6-$driver-driver.c" ;; \
+          menu-button) source=/tmp/storage-v6-menu-button.c ;; \
+          popup-session) source=/tmp/storage-v6-popup-session-prototype.c ;; \
+          popup-watch) source=/tmp/storage-v6-popup-watch.c ;; \
+          windows) source=/tmp/storage-v6-windows.c ;; \
+        esac; \
+        x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -municode -mwindows \
+          "$source" -o "/opt/streamfab/StreamFabV6-$driver.exe" \
+          -luser32 -lole32 -loleaut32 -luuid -lversion || exit 1; \
+      done \
     && x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -shared \
        /tmp/tray-style.c -o /opt/streamfab/StreamFabTrayStyle-v2.dll -luser32 -lgdi32 \
     && cc -m64 -shared -fPIC -O2 -Wall -Wextra -Werror /tmp/x11-flush.c \
@@ -46,7 +59,7 @@ RUN add-pkg wget gnupg \
 
 ENV PATH="/opt/wine-devel/bin:${PATH}" \
     XVNC_SERVER_CUSTOM_PARAMS="-AllowOverride=desktop,AcceptKeyEvents,AcceptPointerEvents,SendCutText,AcceptCutText,SendPrimary,SetPrimary"
-RUN add-pkg libegl1 libegl-mesa0 libxi6 libxi6:i386 libxcomposite1 libxdamage1 python3-tk python3-xlib
+RUN add-pkg libegl1 libegl-mesa0 libxi6 libxi6:i386 libxcomposite1 libxdamage1 python3-tk python3-xlib tesseract-ocr tesseract-ocr-eng
 
 # Preserve the installed Wine DLLs and select the tested replacements before
 # the container supervisor starts any Wine process.
@@ -80,6 +93,7 @@ COPY rootfs/recovery-panel.py /opt/streamfab/recovery-panel.py
 COPY rootfs/postinstall-restart.py /opt/streamfab/postinstall-restart.py
 COPY rootfs/storage-setup-verify.py /opt/streamfab/storage-setup-verify.py
 COPY rootfs/storage-setup-flow.py rootfs/storage-ui-adapter.py rootfs/storage-setup-firstboot.py rootfs/storage-setup-notice.py /opt/streamfab/
+COPY rootfs/storage-setup-v6-flow.py rootfs/storage-v6-adapter.py rootfs/storage-v6-menu.py rootfs/storage-v6-menu-icon.py rootfs/storage-v6-menu-ocr.py /opt/streamfab/
 COPY rootfs/vnc-input-gate.py /opt/streamfab/vnc-input-gate.py
 COPY --chmod=755 rootfs/recovery-panel-run.sh /etc/services.d/recovery-panel/run
 RUN touch /etc/services.d/recovery-panel/openbox.dep \

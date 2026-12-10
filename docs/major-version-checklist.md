@@ -15,6 +15,9 @@ The observations do not predict what version 8 will do.
   `Try`, the authorization window was a visible owned Qt5 window over a hidden
   main window; a full scan found one `Start` button among 132 nodes. The same
   accessibility properties returned `E_NOTIMPL` there as well.
+  The updater offer belongs to `StreamUpdate.exe`, has Windows title
+  `LiveUpdate`, and exposes a unique Cancel button plus the offer text and
+  Update Now control. A guarded live test recognized these and closed the offer.
 - The main window layout and settings access differ. Version 6 opens Settings
   from the upper-right menu. Its General page contains `Use documents directory`,
   `Use drive with most free space`, `Customized directory`, Log, Temp and Output
@@ -38,17 +41,23 @@ The observations do not predict what version 8 will do.
   runtime-validated fallback, an independently verified Settings dialog, and a
   safe stop if the controls or layout cannot be identified. The version 6 path
   must not be restricted to an exact application build or executable hash. A
-  local OCR experiment identified `Settings` in a supplied screenshot, including
-  a crop painted into a disposable X11 desktop. Live popup capture, accuracy,
-  focus and post-click verification are still untested. A separate shape
-  prototype recognizes the observed three-bar menu icon among the five observed
-  title-bar buttons, without relying on their order; live detection is pending.
+  live OCR prototype identified `Settings` twice in the popup and a guarded click
+  opened the Settings dialog. Launching a Wine helper after the popup opened
+  coincided with the popup closing; starting the helper in advance allowed the
+  popup to remain visible and the hit test to pass. This was one successful live
+  test, not proof across all version 6 releases or languages. The implementation
+  must recheck popup visibility, process, geometry and hit target, and verify the
+  resulting dialog; reject ambiguous or obstructed targets. A separate shape
+  prototype recognized the three-bar menu icon live among five title-bar buttons,
+  without relying on their order. Clicking that icon automatically remains untested.
 - First-install detection did not recognize the running application during its
   ten-minute wait. Before the user advanced past the prompts, process inspection
   found the installed executable on disk but the Linux process-name check did not
-  identify a matching StreamFab64 process. The Windows-side inspector nevertheless
-  identified the welcome window as belonging to StreamFab. The precise handoff
-  and launch arguments remain unconfirmed.
+  identify a matching StreamFab64 process by argv[0]. The Windows-side inspector
+  nevertheless identified the welcome window as belonging to StreamFab. A later
+  read-only check found that process with an empty argv[0], both install flags,
+  and the exact installed StreamFab64.exe mapped from the Wine prefix. Detection
+  now accepts that combination without relying on an executable hash.
 - The generic ten-minute notice appeared, followed by the folder-setup failure
   notice. Both occupied the same corner and alternately raised themselves. The
   failure notice did not identify the installed major version in this initial
@@ -61,6 +70,14 @@ The observations do not predict what version 8 will do.
   the shared browser cache mapped. This verifies use of the mapping in those
   processes, not an exact amount of memory saved or every browser workload.
 - During the failed initial setup the tray host remained at the upper left.
+  In E2E-12, starting the existing tray-only watcher with version 6 Settings open
+  left that dialog visible and placed the actual tray host in the bottom bar
+  (`tray count=1`, `styled=1`, host rectangle 1892,1032–1920,1080). The version
+  6 flow requests the watcher before changing folder settings; the isolated
+  watcher respects disabled recovery controls and virtual desktops. The version 6
+  navigation and first-install dispatch are implemented but have not yet passed
+  a fresh-install test. Verify docking and native tray interaction throughout
+  fresh setup and after restart.
   The user also observed a tutorial briefly appearing over the app when
   maximizing; whether this is a stacking or repaint issue is not yet established.
   Version 6 maximize, restore and window-recovery behavior remain to be tested.

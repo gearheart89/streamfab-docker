@@ -19,6 +19,7 @@ class Fixture:
     def read(self): return dict(self.values)
     def prepare_destinations(self, output, temp): return (output, temp) == ('D:/Downloads', 'E:/StreamFab')
     def open_storage(self): self.events.append('open'); return True
+    def start_tray_watch(self): self.events.append('tray-watch')
     def discard_unchanged_settings(self): self.events.append('discard'); return True
     def select_directory(self, key, value): self.events.append(key); self.pending[key] = value; return True
     def toggle_folder_opening(self): self.events.append('toggle'); self.checked = not self.checked; return True
@@ -36,7 +37,7 @@ class FlowTests(unittest.TestCase):
     def test_default_checked_is_configured_and_saved_once(self):
         f = Fixture()
         self.assertTrue(flow.run(f, f, first_install=True))
-        self.assertEqual(f.events, ['open', 'DVDFabTmpDir', 'DRMDownloaderOutputPath', 'toggle', 'save'])
+        self.assertEqual(f.events, ['open', 'tray-watch', 'DVDFabTmpDir', 'DRMDownloaderOutputPath', 'toggle', 'save'])
         self.assertEqual(f.values['OpenFolderAfterFinish'], 'false')
 
     def test_unknown_initial_checkbox_state_is_corrected_after_verification(self):
@@ -50,13 +51,20 @@ class FlowTests(unittest.TestCase):
         f.values['DVDFabTmpDir'] = 'E:/ExistingUserFolder'
         with self.assertRaises(flow.SetupError):
             flow.run(f, f, first_install=True)
-        self.assertEqual(f.events, ['open'])
+        self.assertEqual(f.events, ['open', 'tray-watch'])
 
     def test_cancellation_stops_before_opening(self):
         f = Fixture()
         with self.assertRaises(flow.SetupError):
             flow.run(f, f, first_install=True, cancelled=lambda: True)
         self.assertEqual(f.events, [])
+
+    def test_cancellation_after_tray_start_stops_before_folder_actions(self):
+        f = Fixture()
+        with self.assertRaises(flow.SetupError):
+            flow.run(f, f, first_install=True,
+                     cancelled=lambda: 'tray-watch' in f.events)
+        self.assertEqual(f.events, ['open', 'tray-watch'])
 
     def test_already_configured_closes_without_saving(self):
         f = Fixture(checked=False)
@@ -65,7 +73,7 @@ class FlowTests(unittest.TestCase):
                     'OpenFolderAfterFinish': 'false'}
         f.pending = dict(f.values)
         self.assertTrue(flow.run(f, f, first_install=True))
-        self.assertEqual(f.events, ['open', 'discard'])
+        self.assertEqual(f.events, ['open', 'tray-watch', 'discard'])
 
     def test_failed_saved_verification_does_not_succeed(self):
         f = Fixture()

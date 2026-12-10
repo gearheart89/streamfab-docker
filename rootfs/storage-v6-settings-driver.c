@@ -20,9 +20,9 @@
 
 typedef struct {
     IUIAutomationCondition *condition;
-    RECT temp, output, checkbox, ok;
+    RECT temp, output, checkbox, ok, cancel;
     RECT fields[32], buttons[64];
-    unsigned temp_count, output_count, checkbox_count, ok_count, field_count, button_count, nodes;
+    unsigned temp_count, output_count, checkbox_count, ok_count, cancel_count, field_count, button_count, nodes;
     BOOL incomplete;
     ULONGLONG deadline;
 } SettingsSearch;
@@ -89,6 +89,7 @@ static void settings_scan(SettingsSearch *s, IUIAutomationElement *element, unsi
         else if (type == 50002 && name && !_wcsicmp(name, L"Open the folder automatically after the download finished")) {
             s->checkbox = rect; s->checkbox_count++;
         } else if (type == 50000 && name && !_wcsicmp(name, L"OK")) { s->ok = rect; s->ok_count++; }
+        else if (type == 50000 && name && !_wcsicmp(name, L"Cancel")) { s->cancel = rect; s->cancel_count++; }
         if (type == 50004 && s->field_count < 32) s->fields[s->field_count++] = rect;
         if (type == 50000 && (!name || !*name) && s->button_count < 64) s->buttons[s->button_count++] = rect;
         if ((type == 50004 && s->field_count == 32) || (type == 50000 && s->button_count == 64)) s->incomplete = TRUE;
@@ -148,11 +149,12 @@ static int run_settings(const WCHAR *action, HWND window, SettingsSearch *s)
     if (automation) IUIAutomation_Release(automation);
     CoUninitialize();
     if (s->incomplete) return 6;
-    if (s->temp_count != 1 || s->output_count != 1 || s->checkbox_count != 1 || s->ok_count != 1) return 21;
+    if (s->temp_count != 1 || s->output_count != 1 || s->checkbox_count != 1 || s->ok_count != 1 || s->cancel_count != 1) return 21;
     if (!_wcsicmp(action, L"probe-temp") || !_wcsicmp(action, L"temp")) count = directory_button(s, s->temp, &target);
     else if (!_wcsicmp(action, L"probe-output") || !_wcsicmp(action, L"output")) count = directory_button(s, s->output, &target);
     else if (!_wcsicmp(action, L"probe-checkbox") || !_wcsicmp(action, L"checkbox")) { target = s->checkbox; count = 1; }
     else if (!_wcsicmp(action, L"probe-ok") || !_wcsicmp(action, L"ok")) { target = s->ok; count = 1; }
+    else if (!_wcsicmp(action, L"probe-cancel") || !_wcsicmp(action, L"cancel")) { target = s->cancel; count = 1; }
     else return 2;
     if (count != 1 || target.right <= target.left || target.bottom <= target.top) return 22;
     click = wcsncmp(action, L"probe-", 6) != 0;

@@ -52,6 +52,10 @@ def run(ui, settings, *, first_install, cancelled=None, progress=None):
     step(2)
     if not ui.open_storage():
         raise SetupError('settings unavailable')
+    # The watcher docks Wine's real tray without moving the settings window.
+    # Like the version 7 path, an unavailable watcher must not corrupt setup.
+    ui.start_tray_watch()
+    check()
     before = settings.read()
     if before is None:
         raise SetupError('saved settings unavailable')

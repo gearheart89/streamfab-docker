@@ -106,6 +106,7 @@ bool root_init(){
       nested_overlay = XCreateWindow(g_dpy, RootWindow(g_dpy, g_screen), x, y,
           root_width, root_height, 0, 32, InputOutput, vi.visual,
           CWColormap | CWOverrideRedirect | CWBackPixel | CWBorderPixel, &wa);
+      XStoreName(g_dpy, nested_overlay, "StreamFab Compositor Overlay");
       empty = XFixesCreateRegion(g_dpy, NULL, 0);
       XFixesSetWindowShapeRegion(g_dpy, nested_overlay, ShapeInput, 0, 0, empty);
       XFixesDestroyRegion(g_dpy, empty);

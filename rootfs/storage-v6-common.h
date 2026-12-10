@@ -20,10 +20,22 @@ static BOOL expected_process(HWND window, DWORD *pid)
     free(data); return ok;
 }
 
-static BOOL canceled(void)
+static inline BOOL canceled(void)
 {
     WCHAR path[32768]; DWORD size = GetEnvironmentVariableW(L"STREAMFAB_SETUP_CANCEL", path, 32768);
     return !size || size >= 32768 || GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+}
+
+static inline BOOL expected_updater(HWND window, DWORD *pid)
+{
+    WCHAR path[32768]; DWORD length = 32768; HANDLE process; BOOL ok;
+    GetWindowThreadProcessId(window, pid);
+    if (!*pid || !(process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, *pid))) return FALSE;
+    ok = QueryFullProcessImageNameW(process, 0, path, &length) &&
+        (!_wcsicmp(path, L"C:\\Program Files\\DVDFab\\StreamFab\\StreamUpdate.exe") ||
+         !_wcsicmp(path, L"C:\\Program Files\\StreamFab\\StreamUpdate.exe"));
+    CloseHandle(process);
+    return ok;
 }
 
 #endif

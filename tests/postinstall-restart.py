@@ -56,6 +56,17 @@ with tempfile.TemporaryDirectory() as temp:
     assert not mod.installed_app_running(proc)
     cmd.write_bytes(b'C:\\update\\StreamUpdate.exe\0')
     assert [item[0] for item in mod.streamfab_processes(proc)] == [123]
+    maps = child / 'maps'
+    cmd.write_bytes(b'\0--installmode\0--runapp\0')
+    mapped_exe = proc / 'drive_c/Program Files/DVDFab/StreamFab/StreamFab64.exe'
+    maps.write_bytes(b'0000-1000 r-xp 0 00:00 0 ' + str(mapped_exe).encode() + b'\n')
+    with patch.dict(mod.os.environ, {'WINEPREFIX': str(proc)}):
+        assert mod.installed_app_running(proc)
+        cmd.write_bytes(b'\0--runapp\0')
+        assert not mod.installed_app_running(proc)
+        cmd.write_bytes(b'\0--installmode\0--runapp\0')
+        maps.write_bytes(b'0000-1000 r-xp 0 00:00 0 /other/StreamFab64.exe\n')
+        assert not mod.installed_app_running(proc)
     marker = proc / 'state' / 'postinstall-restart-requested'
     with patch.object(mod.signal, 'SIGUSR1', 10, create=True), patch.object(mod.os, 'kill') as send_signal:
         mod.request_restart(marker, 42)
@@ -83,6 +94,12 @@ with tempfile.TemporaryDirectory() as temp:
         assert not mod.stop_streamfab()
         open_pid.assert_not_called()
     with (patch.object(mod, 'streamfab_processes', return_value=[updater]),
+          patch.object(mod.subprocess, 'run') as run):
+        assert not mod.prepare_restart()
+        run.assert_not_called()
+    (proc / 'v6-verified').write_text('verified\n', encoding='ascii')
+    with (patch.dict(mod.os.environ, {'STREAMFAB_SETUP_SESSION': str(proc)}),
+          patch.object(mod, 'v6_no_updater', return_value=False),
           patch.object(mod.subprocess, 'run') as run):
         assert not mod.prepare_restart()
         run.assert_not_called()

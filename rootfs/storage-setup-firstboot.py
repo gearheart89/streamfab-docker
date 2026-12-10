@@ -18,15 +18,38 @@ def load(name, filename):
     return module
 
 
+def version6_application_visible(prefix, parent, postinstall):
+    """Recognize a version 6 app without assuming version 7 installer flags."""
+    if postinstall.read_installed_major(prefix, parent, delay=2) != 6:
+        return False
+    adapter = load('storage_adapter_probe', 'storage-ui-adapter.py')
+    v6 = load('storage_v6_probe', 'storage-v6-adapter.py')
+    base = adapter.WineUI(prefix, lambda: os.getppid() != parent)
+    try:
+        return any(w['kind'] == 'app' for w in v6.Bridge(base).windows())
+    finally:
+        base.close()
+
+
 def main():
     parent = int(sys.argv[1])
     session = Path(os.environ['STREAMFAB_SETUP_SESSION'])
     prefix = Path(os.environ['WINEPREFIX'])
     postinstall = load('postinstall', 'postinstall-restart.py')
     deadline = time.monotonic() + 600
+    v6_seen = False
+    next_v6_probe = 0
     while os.getppid() == parent and time.monotonic() < deadline:
         if postinstall.installed_app_running():
             break
+        if time.monotonic() >= next_v6_probe:
+            next_v6_probe = time.monotonic() + 10
+            try:
+                if version6_application_visible(prefix, parent, postinstall):
+                    v6_seen = True
+                    break
+            except Exception as exc:
+                print('Storage setup: version 6 discovery unavailable: ' + type(exc).__name__, flush=True)
         time.sleep(2)
     else:
         print('Storage setup did not detect the installed application.', flush=True)
@@ -70,12 +93,21 @@ def main():
         gate.acquire()
         print('VNC viewer input blocked for automatic setup.', flush=True)
         adapter = load('storage_adapter', 'storage-ui-adapter.py')
-        flow = load('storage_flow', 'storage-setup-flow.py')
-        ui = adapter.WineUI(prefix, lambda: canceled.is_set() or os.getppid() != parent or not gate.healthy(),
-                            progress=progress, input_locked=gate.healthy)
+        cancelled = lambda: canceled.is_set() or os.getppid() != parent or not gate.healthy()
+        base = adapter.WineUI(prefix, cancelled, progress=progress, input_locked=gate.healthy)
+        major = 6 if v6_seen else postinstall.read_installed_major(prefix, parent, delay=5)
+        if major == 6:
+            v6 = load('storage_v6', 'storage-v6-adapter.py')
+            flow = load('storage_v6_flow', 'storage-setup-v6-flow.py')
+            bridge = v6.Bridge(base)
+            ui = v6.WineUI(base, v6.Navigation(bridge, cancelled))
+            ui.installed_major = 6
+        else:
+            flow = load('storage_flow', 'storage-setup-flow.py')
+            ui = base
         settings = adapter.SavedSettings(prefix)
         flow.run(ui, settings, first_install=True,
-                 cancelled=lambda: canceled.is_set() or os.getppid() != parent or not gate.healthy(),
+                 cancelled=cancelled,
                  progress=progress)
         if canceled.is_set() or os.getppid() != parent or not gate.healthy():
             raise RuntimeError('setup canceled')
@@ -83,6 +115,8 @@ def main():
         print('VNC viewer input restored after automatic setup.', flush=True)
         gate = None
         progress(13)
+        if major == 6:
+            (session / 'v6-verified').write_text('verified\n', encoding='ascii')
         temporary = session / 'complete.tmp'
         temporary.write_text('verified\n', encoding='ascii')
         (prefix / '.streamfab-compat/storage-setup-pending').unlink(missing_ok=True)

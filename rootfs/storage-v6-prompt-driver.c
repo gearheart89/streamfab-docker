@@ -22,6 +22,8 @@ typedef struct {
     const WCHAR *label;
     RECT rect;
     unsigned count, nodes;
+    unsigned offer_count, question_count, update_count;
+    BOOL updater;
     BOOL incomplete;
     ULONGLONG deadline;
 } Search;
@@ -36,11 +38,16 @@ static void scan(Search *s, IUIAutomationElement *element, unsigned depth)
         s->incomplete = TRUE; return;
     }
     if (FAILED(IUIAutomationElement_get_CurrentControlType(element, &type))) { s->incomplete = TRUE; return; }
-    if (type == 50000) {
+    if (type == 50000 || (s->updater && type == 50020)) {
         if (FAILED(IUIAutomationElement_get_CurrentName(element, &name))) { s->incomplete = TRUE; return; }
-        if (name && !_wcsicmp(name, s->label)) {
+        if (type == 50000 && name && !_wcsicmp(name, s->label)) {
             s->count++;
             if (FAILED(IUIAutomationElement_get_CurrentBoundingRectangle(element, &s->rect))) s->incomplete = TRUE;
+        }
+        if (s->updater && name) {
+            if (type == 50020 && !_wcsicmp(name, L"New versions of product(s) detected.")) s->offer_count++;
+            if (type == 50020 && !_wcsicmp(name, L"Would you like to update now?")) s->question_count++;
+            if (type == 50000 && !_wcsicmp(name, L"Update Now")) s->update_count++;
         }
         SysFreeString(name);
     }
@@ -62,18 +69,23 @@ static void scan(Search *s, IUIAutomationElement *element, unsigned depth)
 
 static int run(const WCHAR *action, HWND window, Search *s)
 {
-    DWORD pid = 0, owner_pid = 0, hit_pid = 0; HWND owner, hit; WCHAR cls[128];
+    DWORD pid = 0, owner_pid = 0, hit_pid = 0; HWND owner, hit; WCHAR cls[128], title[128];
     RECT bounds; POINT point; HRESULT hr; BOOL click;
     IUIAutomation *automation = NULL; IUIAutomationElement *root = NULL;
-    click = !_wcsicmp(action, L"try") || !_wcsicmp(action, L"start");
+    BOOL updater = !_wcsicmp(action, L"cancel-updater") || !_wcsicmp(action, L"probe-updater");
+    s->updater = updater;
+    click = !_wcsicmp(action, L"try") || !_wcsicmp(action, L"start") || !_wcsicmp(action, L"cancel-updater");
     if (!_wcsicmp(action, L"try") || !_wcsicmp(action, L"probe-try")) s->label = L"Try";
     else if (!_wcsicmp(action, L"start") || !_wcsicmp(action, L"probe-start")) s->label = L"Start";
+    else if (updater) s->label = L"Cancel";
     else return 2;
     if (!IsWindow(window) || !IsWindowVisible(window) || !IsWindowEnabled(window) ||
-        !expected_process(window, &pid) || !GetClassNameW(window, cls, 128) ||
+        !(updater ? expected_updater(window, &pid) : expected_process(window, &pid)) || !GetClassNameW(window, cls, 128) ||
         wcsncmp(cls, L"Qt", 2) || !wcsstr(cls, L"QWindow")) return 3;
     owner = GetWindow(window, GW_OWNER);
-    if (!_wcsicmp(s->label, L"Try")) {
+    if (updater) {
+        if (owner || !GetWindowTextW(window, title, 128) || wcscmp(title, L"LiveUpdate")) return 4;
+    } else if (!_wcsicmp(s->label, L"Try")) {
         if (owner || !wcsstr(cls, L"QWindowIcon")) return 4;
     } else {
         if (!owner || !expected_process(owner, &owner_pid) || owner_pid != pid || IsWindowVisible(owner)) return 4;
@@ -90,6 +102,7 @@ static int run(const WCHAR *action, HWND window, Search *s)
     if (automation) IUIAutomation_Release(automation);
     CoUninitialize();
     if (s->incomplete) return 6;
+    if (updater && (s->offer_count != 1 || s->question_count != 1 || s->update_count != 1)) return 21;
     if (!s->count) return 20;
     if (s->count != 1 || s->rect.right <= s->rect.left || s->rect.bottom <= s->rect.top) return 21;
     if (!click) return 0;
