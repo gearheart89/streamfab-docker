@@ -26,6 +26,15 @@ with tempfile.TemporaryDirectory() as temp:
     with patch.object(Path, 'read_bytes', return_value=b'python3\0/other-worker.py\0'):
         assert not mod.storage_setup_active(temp)
     assert not mod.storage_setup_active(None)
+    (proc / 'warning').unlink()
+    with (patch.object(mod, 'wait_for_pending_deadline', return_value=True),
+          patch.dict(mod.os.environ, {'STREAMFAB_SETUP_SESSION': temp}),
+          patch.object(mod.os, 'getppid', return_value=42),
+          patch.object(mod, 'storage_setup_active', return_value=True),
+          patch.object(mod.time, 'sleep', side_effect=lambda _: (proc / 'warning').touch())):
+        # A folder failure supersedes the ten-minute warning while setup runs.
+        assert mod.pending_notice(42, delay=0) is None
+    (proc / 'warning').unlink()
     installed = proc / 'drive_c/Program Files/DVDFab/StreamFab/StreamFab64.exe'
     installed.parent.mkdir(parents=True)
     installed.touch()
