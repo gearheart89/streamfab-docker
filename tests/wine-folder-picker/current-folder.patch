@@ -1,31 +1,31 @@
 --- a/dlls/comdlg32/itemdlg.c
 +++ b/dlls/comdlg32/itemdlg.c
-@@ -610,12 +610,28 @@
+@@ -604,7 +604,7 @@
+     IShellFolder *psf_parent, *psf_desktop;
+     LPITEMIDLIST *pidla;
+     LPITEMIDLIST current_folder;
+-    LPWSTR fn_iter, files = NULL, tmp_files, filter = NULL;
++    LPWSTR fn_iter, files = NULL, tmp_files = NULL, filter = NULL;
+     UINT file_count = 0, len, i;
+     int open_action;
      HRESULT hr, ret = E_FAIL;
- 
-     len = get_file_name(This, &tmp_files);
-+    ERR("folder-test entry len=%u pick=%u folder=%u\n", len,
-+        !!(This->options & FOS_PICKFOLDERS), !!This->psi_folder);
-     if(len)
+@@ -614,7 +614,18 @@
      {
          UINT size_used;
          file_count = COMDLG32_SplitFileNames(tmp_files, len, &files, &size_used);
-         CoTaskMemFree(tmp_files);
-     }
+-        CoTaskMemFree(tmp_files);
++    }
++    CoTaskMemFree(tmp_files);
 +    if (!len && (This->options & FOS_PICKFOLDERS) && This->psi_folder)
 +    {
 +        LPWSTR folder_path = NULL;
 +        hr = IShellItem_GetDisplayName(This->psi_folder, SIGDN_FILESYSPATH, &folder_path);
-+        ERR("folder-test display hr=%08lx path=%u\n", hr, !!folder_path);
 +        if (SUCCEEDED(hr) && folder_path)
 +        {
 +            UINT size_used;
-+            file_count = COMDLG32_SplitFileNames(folder_path, lstrlenW(folder_path),
-+                                                 &files, &size_used);
++            file_count = COMDLG32_SplitFileNames(folder_path, lstrlenW(folder_path), &files, &size_used);
 +            CoTaskMemFree(folder_path);
 +        }
-+    }
-+    ERR("folder-test file_count=%u\n", file_count);
+     }
      if(!file_count) return E_FAIL;
  
-     hr = SHGetIDListFromObject((IUnknown*)This->psi_folder, &current_folder);

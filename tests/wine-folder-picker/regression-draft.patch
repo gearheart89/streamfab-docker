@@ -1,0 +1,107 @@
+--- a/dlls/comdlg32/tests/itemdlg.c
++++ b/dlls/comdlg32/tests/itemdlg.c
+@@ -138,6 +138,7 @@
+     LONG OnOverwrite;
+     LPCWSTR set_filename;
+     BOOL set_filename_tried;
++    BOOL select_empty_folder;
+     FileDialogEventsTest events_test;
+ } IFileDialogEventsImpl;
+ 
+@@ -225,6 +226,12 @@
+     return CallWindowProcW(oldwndproc, hwnd, message, wparam, lparam);
+ }
+ 
++static void CALLBACK cancel_folder_test(HWND hwnd, UINT msg, UINT_PTR id, DWORD time)
++{
++    KillTimer(hwnd, id);
++    PostMessageW(hwnd, WM_COMMAND, IDCANCEL, 0);
++}
++
+ static HRESULT WINAPI IFileDialogEvents_fnOnFolderChange(IFileDialogEvents *iface, IFileDialog *pfd)
+ {
+     IFileDialogEventsImpl *This = impl_from_IFileDialogEvents(iface);
+@@ -232,6 +239,16 @@
+     HRESULT hr;
+     BOOL br;
+     This->OnFolderChange++;
++
++    if (This->select_empty_folder && !This->set_filename_tried)
++    {
++        This->set_filename_tried = TRUE;
++        dlg_hwnd = get_hwnd_from_ifiledialog(pfd);
++        hr = IFileDialog_SetFileName(pfd, L"");
++        ok(hr == S_OK, "SetFileName failed: %#lx\n", hr);
++        ok(!!SetTimer(dlg_hwnd, 1, 10000, cancel_folder_test), "SetTimer failed\n");
++        ok(PostMessageW(dlg_hwnd, WM_COMMAND, IDOK, 0), "PostMessage failed\n");
++    }
+ 
+     if(This->set_filename)
+     {
+@@ -2550,6 +2567,58 @@
+     IFileDialog_Release(pfod);
+ }
+ 
++static void test_empty_folder_selection(void)
++{
++    IFileDialogEventsImpl *events_impl;
++    IFileDialogEvents *events;
++    IFileDialog *dialog;
++    IShellItem *folder, *result;
++    WCHAR path[MAX_PATH], *result_path;
++    DWORD cookie;
++    HRESULT hr;
++
++    GetCurrentDirectoryW(ARRAY_SIZE(path), path);
++    hr = pSHCreateItemFromParsingName(path, NULL, &IID_IShellItem, (void **)&folder);
++    ok(hr == S_OK, "SHCreateItemFromParsingName failed: %#lx\n", hr);
++    if (FAILED(hr)) return;
++    hr = CoCreateInstance(&CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER,
++                          &IID_IFileDialog, (void **)&dialog);
++    ok(hr == S_OK, "CoCreateInstance failed: %#lx\n", hr);
++    if (FAILED(hr)) { IShellItem_Release(folder); return; }
++    hr = IFileDialog_SetOptions(dialog, FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
++    ok(hr == S_OK, "SetOptions failed: %#lx\n", hr);
++    hr = IFileDialog_SetFolder(dialog, folder);
++    ok(hr == S_OK, "SetFolder failed: %#lx\n", hr);
++    events = IFileDialogEvents_Constructor();
++    events_impl = impl_from_IFileDialogEvents(events);
++    events_impl->select_empty_folder = TRUE;
++    hr = IFileDialog_Advise(dialog, events, &cookie);
++    ok(hr == S_OK, "Advise failed: %#lx\n", hr);
++    hr = IFileDialog_Show(dialog, NULL);
++    ok(hr == S_OK, "Show failed or timed out: %#lx\n", hr);
++    if (SUCCEEDED(hr))
++    {
++        hr = IFileDialog_GetResult(dialog, &result);
++        ok(hr == S_OK, "GetResult failed: %#lx\n", hr);
++        if (SUCCEEDED(hr))
++        {
++            hr = IShellItem_GetDisplayName(result, SIGDN_FILESYSPATH, &result_path);
++            ok(hr == S_OK, "GetDisplayName failed: %#lx\n", hr);
++            if (SUCCEEDED(hr))
++            {
++                ok(!lstrcmpiW(path, result_path), "Expected %s, got %s\n",
++                   wine_dbgstr_w(path), wine_dbgstr_w(result_path));
++                CoTaskMemFree(result_path);
++            }
++            IShellItem_Release(result);
++        }
++    }
++    IFileDialog_Unadvise(dialog, cookie);
++    IFileDialogEvents_Release(events);
++    IFileDialog_Release(dialog);
++    IShellItem_Release(folder);
++}
++
+ static void test_double_show(void)
+ {
+     IFileDialogEventsImpl *pfdeimpl;
+@@ -2945,6 +3014,7 @@
+         test_overwrite();
+         test_customize_remove_from_empty_combobox();
+         test_double_show();
++        test_empty_folder_selection();
+         test_control_events_selection();
+     }
+     else

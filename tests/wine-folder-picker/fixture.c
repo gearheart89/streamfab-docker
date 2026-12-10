@@ -17,6 +17,8 @@ int wmain(int argc, WCHAR **argv)
     HRESULT hr;
     FILE *out;
     HMODULE experimental = NULL;
+    WCHAR initial_path[32768], mode[32];
+    DWORD initial_len, mode_len;
     if (argc < 1 || argc > 3) return 2;
     if (argc == 3) {
         WCHAR dll_path[32768]; WCHAR *name;
@@ -46,7 +48,9 @@ int wmain(int argc, WCHAR **argv)
                               &IID_IFileOpenDialog, (void **)&dialog);
     }
     if (SUCCEEDED(hr)) hr = IFileOpenDialog_GetOptions(dialog, &options);
-    if (SUCCEEDED(hr)) hr = IFileOpenDialog_SetOptions(dialog, options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+    mode_len = GetEnvironmentVariableW(L"FOLDER_FIXTURE_MODE", mode, 32);
+    if (SUCCEEDED(hr)) hr = IFileOpenDialog_SetOptions(dialog, options | FOS_FORCEFILESYSTEM |
+        ((mode_len && !lstrcmpW(mode, L"file")) ? 0 : FOS_PICKFOLDERS));
     if (SUCCEEDED(hr)) hr = IFileOpenDialog_SetTitle(dialog, L"Folder picker fixture");
     if (argc == 3) {
         WCHAR module_path[32768] = L"";
@@ -58,12 +62,14 @@ int wmain(int argc, WCHAR **argv)
         if (module) GetModuleFileNameW(module, module_path, 32768);
         if (ready) { fwprintf(ready, L"setup_hr=0x%08lx module=%ls\n", (unsigned long)hr, module_path); fclose(ready); }
     }
-    if (SUCCEEDED(hr) && SUCCEEDED(SHCreateItemFromParsingName(argc == 1 ? L"C:\\Windows" : L"D:\\Downloads", NULL, &IID_IShellItem, (void **)&initial)))
+    initial_len = GetEnvironmentVariableW(L"FOLDER_FIXTURE_INITIAL", initial_path, 32768);
+    if (!initial_len || initial_len >= 32768) lstrcpyW(initial_path, argc == 1 ? L"C:\\Windows" : L"D:\\Downloads");
+    if (SUCCEEDED(hr) && SUCCEEDED(SHCreateItemFromParsingName(initial_path, NULL, &IID_IShellItem, (void **)&initial)))
         IFileOpenDialog_SetFolder(dialog, initial);
     if (SUCCEEDED(hr)) hr = IFileOpenDialog_Show(dialog, NULL);
     if (SUCCEEDED(hr)) hr = IFileOpenDialog_GetResult(dialog, &selected);
     if (SUCCEEDED(hr)) hr = IShellItem_GetDisplayName(selected, SIGDN_FILESYSPATH, &path);
-    out = argc >= 2 ? _wfopen(argv[1], L"w") : NULL;
+    out = argc >= 2 ? _wfopen(argv[1], L"w") : _wfopen(L"C:\\CODEX\\Streamfab to Docker\\diagnostics\\wine-folder-experiment\\windows-root-result.txt", L"w");
     if (out) {
         fwprintf(out, L"hr=0x%08lx path=%ls\n", (unsigned long)hr, path ? path : L"<none>");
         fclose(out);

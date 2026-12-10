@@ -23,13 +23,15 @@ jobs:
           tar -xzf "$RUNNER_TEMP/wine.tar.gz" -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/wine-wine-11.23"
           patch -p1 < "$GITHUB_WORKSPACE/tests/wine-folder-picker/current-folder.patch"
+          patch -p1 < "$GITHUB_WORKSPACE/tests/wine-folder-picker/regression-draft.patch"
           ./configure --enable-win64 --without-x --without-freetype --without-alsa --without-pulse --without-gstreamer --without-dbus --without-udev --without-usb --without-vulkan --without-opengl
-          make -j4 dlls/comdlg32/x86_64-windows/comdlg32.dll
+          make -j4 dlls/comdlg32/x86_64-windows/comdlg32.dll dlls/comdlg32/tests/x86_64-windows/itemdlg_test.exe
           mkdir -p "$RUNNER_TEMP/folder-picker-output"
           cp dlls/comdlg32/x86_64-windows/comdlg32.dll "$RUNNER_TEMP/folder-picker-output/"
+          cp dlls/comdlg32/tests/x86_64-windows/itemdlg_test.exe "$RUNNER_TEMP/folder-picker-output/"
           sha256sum "$RUNNER_TEMP/folder-picker-output/comdlg32.dll"
       - uses: actions/upload-artifact@v4
         with:
           name: wine-folder-picker-experiment
-          path: ${{ runner.temp }}/folder-picker-output/comdlg32.dll
+          path: ${{ runner.temp }}/folder-picker-output/
           if-no-files-found: error
