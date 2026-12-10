@@ -1,17 +1,22 @@
 --- a/dlls/comdlg32/itemdlg.c
 +++ b/dlls/comdlg32/itemdlg.c
-@@ -617,6 +617,22 @@
+@@ -610,12 +610,28 @@
+     HRESULT hr, ret = E_FAIL;
+ 
+     len = get_file_name(This, &tmp_files);
++    ERR("folder-test entry len=%u pick=%u folder=%u\n", len,
++        !!(This->options & FOS_PICKFOLDERS), !!This->psi_folder);
+     if(len)
+     {
+         UINT size_used;
          file_count = COMDLG32_SplitFileNames(tmp_files, len, &files, &size_used);
          CoTaskMemFree(tmp_files);
      }
-+    /* In folder-picking mode the user can navigate using the folder tree
-+     * without selecting a child in the view.  In that case accept the
-+     * current filesystem folder; retain the ordinary validation, result and
-+     * notification paths below.  Do not change file-open or save dialogs. */
 +    if (!len && (This->options & FOS_PICKFOLDERS) && This->psi_folder)
 +    {
 +        LPWSTR folder_path = NULL;
 +        hr = IShellItem_GetDisplayName(This->psi_folder, SIGDN_FILESYSPATH, &folder_path);
++        ERR("folder-test display hr=%08lx path=%u\n", hr, !!folder_path);
 +        if (SUCCEEDED(hr) && folder_path)
 +        {
 +            UINT size_used;
@@ -20,6 +25,7 @@
 +            CoTaskMemFree(folder_path);
 +        }
 +    }
++    ERR("folder-test file_count=%u\n", file_count);
      if(!file_count) return E_FAIL;
  
      hr = SHGetIDListFromObject((IUnknown*)This->psi_folder, &current_folder);
