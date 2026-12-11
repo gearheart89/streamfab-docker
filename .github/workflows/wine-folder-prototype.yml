@@ -24,6 +24,7 @@ jobs:
           cd "$RUNNER_TEMP/wine-wine-11.23"
           patch -p1 < "$GITHUB_WORKSPACE/tests/wine-folder-picker/current-folder.patch"
           patch -p1 < "$GITHUB_WORKSPACE/tests/wine-folder-picker/regression-draft.patch"
+          patch -p1 < "$GITHUB_WORKSPACE/tests/wine-folder-picker/test-loader-only.patch"
           ./configure --enable-win64 --without-x --without-freetype --without-alsa --without-pulse --without-gstreamer --without-dbus --without-udev --without-usb --without-vulkan --without-opengl
           make -j4 dlls/comdlg32/x86_64-windows/comdlg32.dll dlls/comdlg32/tests/x86_64-windows/comdlg32_test.exe
           mkdir -p "$RUNNER_TEMP/folder-picker-output"

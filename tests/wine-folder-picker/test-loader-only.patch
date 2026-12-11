@@ -1,0 +1,30 @@
+--- a/dlls/comdlg32/tests/itemdlg.c
++++ b/dlls/comdlg32/tests/itemdlg.c
+@@ -2581,8 +2581,25 @@
+     hr = pSHCreateItemFromParsingName(path, NULL, &IID_IShellItem, (void **)&folder);
+     ok(hr == S_OK, "SHCreateItemFromParsingName failed: %#lx\n", hr);
+     if (FAILED(hr)) return;
+-    hr = CoCreateInstance(&CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER,
+-                          &IID_IFileDialog, (void **)&dialog);
++    {
++        WCHAR dll_path[MAX_PATH];
++        HMODULE module;
++        IClassFactory *factory = NULL;
++        HRESULT (WINAPI *get_class)(REFCLSID, REFIID, void **);
++        DWORD len = GetEnvironmentVariableW(L"WINETEST_COMDLG32_OVERRIDE", dll_path, ARRAY_SIZE(dll_path));
++        if (!len || len >= ARRAY_SIZE(dll_path))
++            hr = CoCreateInstance(&CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER,
++                                  &IID_IFileDialog, (void **)&dialog);
++        else
++        {
++            module = LoadLibraryW(dll_path);
++            get_class = module ? (void *)GetProcAddress(module, "DllGetClassObject") : NULL;
++            hr = get_class ? get_class(&CLSID_FileOpenDialog, &IID_IClassFactory, (void **)&factory) : E_FAIL;
++            if (SUCCEEDED(hr)) hr = IClassFactory_CreateInstance(factory, NULL, &IID_IFileDialog, (void **)&dialog);
++            if (factory) IClassFactory_Release(factory);
++            Sleep(5000); /* Test-only mapping verification. */
++        }
++    }
+     ok(hr == S_OK, "CoCreateInstance failed: %#lx\n", hr);
+     if (FAILED(hr)) { IShellItem_Release(folder); return; }
+     hr = IFileDialog_SetOptions(dialog, FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
